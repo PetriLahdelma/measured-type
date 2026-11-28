@@ -9,8 +9,12 @@
  *   node scripts/lint-css.js site.css --json
  *
  * Directories are searched for .css, .scss, .less, .html, .vue, .svelte,
- * .astro, .jsx and .tsx files (node_modules, dist, build, coverage, vendor and
- * dot folders skipped). Sass and Less `//` comments are blanked; components
+ * .astro, .jsx, .tsx, .js, .ts, .mjs, .cjs, .mts and .cts files (node_modules,
+ * dist, build, coverage, vendor and dot folders skipped, with .d.ts and .min.js
+ * files). Script files contribute the CSS in styled, css and createGlobalStyle
+ * templates and their style objects (fontSize: '5vw'); a value written as
+ * var(--token) is checked with the token's value when the linted files give it
+ * exactly one. Sass and Less `//` comments are blanked; components
  * contribute their <style> blocks; Tailwind classes in class and className
  * attributes, in cn(), clsx() and similar calls, Vue :class, Astro class:list
  * and Svelte class: directives are checked for justify, vw sizes, physical sides, untracked
@@ -21,7 +25,7 @@
  * windows from 320 to 2560px.
  *
  * Exit code 1 when a HIGH finding remains (verdict Block), 0 otherwise, 2 on a
- * usage error. Rendered checks need scripts/page-audit.js.
+ * usage error or when no source was read (verdict Nothing checked). Rendered checks need scripts/page-audit.js.
  */
 
 const fs = require('node:fs');
@@ -201,6 +205,51 @@ function fluid(v, label, skip) {
   return null;
 }
 
+// ---------- custom properties (spec 0034 CJ5) ----------
+
+const INTERP = 'var(--mt-interp)'; // stands in for ${...} in a styled template
+const TOKEN_CHECKED = /^(font-size|line-height|letter-spacing)$/;
+
+// Every value each custom property is given in a source, by name.
+function collectVars(source, vars) {
+  for (const m of stripLineComments(source, { slashSlash: false }).matchAll(/(?<![\w-])(--[a-zA-Z_][\w-]*)\s*:\s*([^;{}]+?)\s*(?:!important\s*)?(?=[;}])/g)) {
+    if (!vars.has(m[1])) vars.set(m[1], new Set());
+    vars.get(m[1]).add(m[2].trim().toLowerCase());
+  }
+}
+
+// value with each var() replaced by the one value its property has, or by its fallback when the
+// property is defined nowhere: { value, names: [[name, value]] }, or null when one cannot be resolved.
+function resolveVars(value, vars, depth = 0) {
+  if (depth > 6 || !vars) return null;
+  const names = [];
+  let out = '';
+  let i = 0;
+  for (;;) {
+    const at = value.indexOf('var(', i);
+    if (at < 0) break;
+    const end = closing(value, at + 3);
+    if (end < 0) return null;
+    const inner = value.slice(at + 4, end);
+    const comma = inner.indexOf(',');
+    const name = (comma < 0 ? inner : inner.slice(0, comma)).trim();
+    const defs = vars.get(name);
+    let got = null;
+    if (defs && defs.size === 1) got = [...defs][0];
+    else if (!defs && comma >= 0) got = inner.slice(comma + 1).trim();
+    if (got === null) return null;
+    if (/var\(/.test(got)) {
+      const deeper = resolveVars(got, vars, depth + 1);
+      if (!deeper) return null;
+      got = deeper.value;
+    }
+    if (defs) names.push([name, got]);
+    out += value.slice(i, at) + got;
+    i = end + 1;
+  }
+  return { value: out + value.slice(i), names };
+}
+
 function lintCss(blocks, file, opts, out) {
   const decls = blocks.flatMap((b) => b.decls);
   const smallCapsSynthOff = decls.some((d) =>
@@ -232,11 +281,22 @@ function lintCss(blocks, file, opts, out) {
       if (twin && twin.value.trim().toLowerCase() === d.value.trim().toLowerCase()) symmetric.add(d);
     }
     for (const d of b.decls) {
-      const v = d.value.toLowerCase();
-      const rule = `${sel} { ${d.prop}: ${d.value} }`;
+      let v = d.value.toLowerCase();
+      let rule = `${sel} { ${d.prop}: ${d.value} }`;
+      // Spec 0034 CJ5: a value behind a token is checked with the token's value.
+      let via = null;
+      if (!d.prop.startsWith('--') && /var\(/.test(v) && !v.includes(INTERP)) {
+        via = resolveVars(v, opts.vars);
+        if (via) {
+          v = via.value;
+          if (via.names.length) rule += ` (${via.names.map(([n, val]) => `${n}: ${val}`).join(', ')})`;
+        } else if (TOKEN_CHECKED.test(d.prop) && opts.skipped) opts.unresolved = (opts.unresolved || 0) + 1;
+      }
+      // A fluid size token is reported at its definition, not again where it is used.
+      const reported = via && via.names.length && via.names.every(([n]) => SIZE_TOKEN.test(n));
 
       const sizeish = d.prop === 'font-size' || (d.prop.startsWith('--') && SIZE_TOKEN.test(d.prop));
-      const fluidHit = sizeish && fluid(v, rule, (why) => opts.skipped?.push(`${path.basename(file)}:${d.line} (${d.prop}: ${d.value}): ${why}; measure with page-audit.js`));
+      const fluidHit = sizeish && !reported && fluid(v, rule, (why) => opts.skipped?.push(`${path.basename(file)}:${d.line} (${d.prop}: ${d.value}): ${why}; measure with page-audit.js`));
       if (sizeish && /\d(cq[wihb]|cqmin|cqmax)\b/.test(v)) opts.skipped?.push(`container units in ${path.basename(file)}:${d.line} (${d.prop}: ${d.value}) need the container's size; measure with page-audit.js`);
       if (fluidHit) add(fluidHit[0], fluidHit[1], d, fluidHit[2], fluidHit[3]);
       if (d.prop === 'font-size' && isRoot) {
@@ -244,7 +304,8 @@ function lintCss(blocks, file, opts, out) {
         else if (/^[\d.]+%$/.test(v) && parseFloat(v) < 100) add('MT-ROOT-PX', 'LOW', d, `${rule} makes 1rem ${(parseFloat(v) * 0.16).toFixed(1)}px`, 'font-size: 100% with rem tokens');
       }
       if (d.prop === 'font-size' && !isRoot && /^[\d.]+px$/.test(v) && READING.test(sel) && !HEADING.test(sel)) {
-        add('MT-FONT-PX', 'MEDIUM', d, rule, `font-size: ${+(parseFloat(v) / 16).toFixed(4)}rem`);
+        const whole = via && via.names.length === 1 && /^var\(\s*--[\w-]+\s*\)$/.test(d.value.trim());
+        add('MT-FONT-PX', 'MEDIUM', d, rule, `${whole ? via.names[0][0] : 'font-size'}: ${+(parseFloat(v) / 16).toFixed(4)}rem`);
       }
       if (d.prop === 'line-height' && !HEADING.test(sel) && !/var\(/.test(v)) {
         if (/\d(px|em|rem|%)$/.test(v)) {
@@ -626,6 +687,10 @@ function checkClasses(tag, raw, line, file, opts, out) {
     if (b === 'max-w-prose' || (ch && parseFloat(ch[1]) >= 30)) {
       add('MT-MEASURE-CH', 'LOW', `${label} ${raw[i]}${b === 'max-w-prose' ? ' (65ch)' : ''}: 1ch is the width of the zero, not the average letter`, 'count it: node scripts/measure-line.js page.html "selector"');
     }
+    // Spec 0034 CJ6: arbitrary values where the named utilities are already read.
+    if (/^leading-\[[\d.]+(px|em|rem|%)\]$/.test(b) && tag !== '?' && !/^h[1-6]$/.test(tag)) add('MT-LH-LENGTH', 'MEDIUM', `${label} ${raw[i]} is inherited as a fixed length`, 'a unitless value, for example leading-[1.5]');
+    const px = /^text-\[([\d.]+)px\]$/.exec(b);
+    if (px && reading) add('MT-FONT-PX', 'MEDIUM', `${label} ${raw[i]}`, `text-[${+(parseFloat(px[1]) / 16).toFixed(4)}rem]`);
     if (reading && /^font-(thin|extralight|light)$/.test(b)) add('MT-WEIGHT-THIN', 'MEDIUM', `${label} ${raw[i]} on reading text`, 'font-normal or heavier for reading text');
     if (reading && /^leading-(none|tight)$/.test(b)) add('MT-LH-TIGHT', 'MEDIUM', `${label} ${raw[i]} on reading text`, 'leading-relaxed (1.625) or leading-normal (1.5) for body text');
   });
@@ -634,21 +699,141 @@ function checkClasses(tag, raw, line, file, opts, out) {
   }
 }
 
+// ---------- styles written in script (spec 0034) ----------
+
+// CSS in tagged templates: styled.h1`...`, styled(Link)`...`, a chained .attrs() or .withConfig(),
+// css`...` and createGlobalStyle`...`: [{ name, start, end }], start and end around the template text.
+function styledTemplates(source) {
+  const found = [];
+  for (const m of source.matchAll(/(?<![\w$.])(styled|css|createGlobalStyle|injectGlobal)\b/g)) {
+    let i = m.index + m[0].length;
+    let name = '&';
+    if (m[1] === 'styled') {
+      if (source[i] === '.') {
+        const id = /^\.([a-zA-Z][\w]*)/.exec(source.slice(i, i + 60));
+        if (!id) continue;
+        name = id[1];
+        i += id[0].length;
+      } else if (source[i] === '(') {
+        const end = closing(source, i);
+        if (end < 0) continue;
+        name = (/[\w$.-]+/.exec(source.slice(i + 1, end)) || ['&'])[0];
+        i = end + 1;
+      } else continue;
+    }
+    for (;;) {
+      const call = /^\s*\.[a-zA-Z]+\(/.exec(source.slice(i, i + 40));
+      if (call) {
+        const end = closing(source, i + call[0].length - 1);
+        if (end < 0) break;
+        i = end + 1;
+      } else if (source[i] === '<') { // a TypeScript type argument
+        let depth = 0;
+        let j = i;
+        for (; j < source.length && j < i + 400; j++) {
+          if (source[j] === '<') depth++;
+          else if (source[j] === '>' && source[j - 1] !== '=' && --depth === 0) break;
+        }
+        if (depth) break;
+        i = j + 1;
+      } else break;
+    }
+    if (source[i] !== '`') continue;
+    let css = '';
+    let interpolated = false;
+    let j = i + 1;
+    for (; j < source.length && source[j] !== '`'; j++) {
+      if (source[j] === '\\') { css += source.slice(j, j + 2); j++; continue; }
+      if (source[j] === '$' && source[j + 1] === '{') {
+        const end = closing(source, j + 1);
+        if (end < 0) break;
+        // The lines an interpolation spans are kept, so the lines after it keep their numbers.
+        css += INTERP + source.slice(j, end).replace(/[^\n]/g, '');
+        interpolated = true;
+        j = end;
+        continue;
+      }
+      css += source[j];
+    }
+    if (source[j] !== '`') continue;
+    found.push({ name, css, at: i + 1, interpolated });
+  }
+  return found;
+}
+
+// Style objects: the typographic keys the CSS rules read, when the value is a literal.
+const STYLE_KEYS = {
+  fontSize: 'font-size', lineHeight: 'line-height', textAlign: 'text-align', letterSpacing: 'letter-spacing',
+  textTransform: 'text-transform', hyphens: 'hyphens', fontKerning: 'font-kerning',
+  fontFeatureSettings: 'font-feature-settings', fontVariant: 'font-variant', fontVariantCaps: 'font-variant-caps',
+  fontSynthesis: 'font-synthesis', marginLeft: 'margin-left', marginRight: 'margin-right',
+  paddingLeft: 'padding-left', paddingRight: 'padding-right', borderLeft: 'border-left', borderRight: 'border-right',
+};
+const STYLE_DECL = new RegExp(`(?<![\\w$.'"-])(${Object.keys(STYLE_KEYS).join('|')})\\s*:\\s*(?:"([^"\\\\\\n]*)"|'([^'\\\\\\n]*)'|\`([^\`$\\\\]*)\`|(-?\\d+(?:\\.\\d+)?)(?![\\w.%]))(?=\\s*(?:as\\s+const\\s*)?(?:[,})\\n]|$))`, 'g');
+const BARE_PX = /^(font-size|letter-spacing|margin-|padding-)/;
+
+// One block per object literal, named after what holds it: `const hero = style({`, `title: {`, <p style={{.
+function styleObjects(source, lineAt) {
+  const blocks = new Map();
+  for (const m of source.matchAll(STYLE_DECL)) {
+    if ((m[2] ?? m[3] ?? m[4]) === STYLE_KEYS[m[1]]) continue; // a table of property names, not a style
+    let open = -1;
+    for (let j = m.index - 1, depth = 0; j >= 0 && j > m.index - 20000; j--) {
+      if (source[j] === '}') depth++;
+      else if (source[j] === '{' && depth-- === 0) { open = j; break; }
+    }
+    if (open < 0) continue;
+    if (!blocks.has(open)) {
+      const before = source.slice(Math.max(0, open - 120), open);
+      let name = 'style object';
+      if (/\b(style|sx|css)\s*=\s*\{\s*$/.test(before)) {
+        const tag = /^<([a-zA-Z][\w.-]*)/.exec(source.slice(source.lastIndexOf('<', open)));
+        if (tag) name = tag[1].toLowerCase();
+      } else {
+        const holder = /([A-Za-z_$][\w$]*)['"]?\s*[:=]\s*(?:[\w$.]+\(\s*)?$/.exec(before);
+        if (holder) name = holder[1];
+      }
+      blocks.set(open, { prelude: name, line: lineAt(open), decls: [] });
+    }
+    const prop = STYLE_KEYS[m[1]];
+    const value = m[5] !== undefined ? (BARE_PX.test(prop) ? `${m[5]}px` : m[5]) : (m[2] ?? m[3] ?? m[4]).trim();
+    const line = lineAt(m.index);
+    blocks.get(open).decls.push({ prop, value, line, endLine: line });
+  }
+  return [...blocks.values()];
+}
+
+function lintScript(source, file, opts, out) {
+  const lineAt = lineIndex(source);
+  let interpolated = false;
+  for (const t of styledTemplates(source)) {
+    interpolated ||= t.interpolated;
+    lintCss(parseCss(`${t.name} {${t.css}}`, lineAt(t.at) - 1), file, opts, out);
+  }
+  if (interpolated) opts.skipped?.push(`${path.basename(file)}: interpolated values (\${...}) in styled templates are not evaluated`);
+  lintCss(styleObjects(source, lineAt), file, opts, out);
+  lintTailwind(source, file, opts, out);
+}
+
 // ---------- files, diff, report ----------
 
-const SOURCES = /\.(css|scss|sass|less|html?|vue|svelte|astro|jsx|tsx)$/i;
+const SOURCES = /\.(css|scss|sass|less|html?|vue|svelte|astro|jsx|tsx|js|ts|mjs|cjs|mts|cts)$/i;
+const NOT_SOURCES = /\.d\.[mc]?ts$|\.min\.js$/i;
+const SCRIPT = /\.([mc]?[jt]s|jsx|tsx)$/i;
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'build', 'coverage', 'vendor']);
 
-function collect(target, files, seen = new Set(), skipped = null) {
+function collect(target, files, seen = new Set(), skipped = null, named = true) {
   if (fs.statSync(target).isDirectory()) {
     // Spec 0030 X6: a link back into a folder already walked is skipped, not followed until ELOOP.
     const real = fs.realpathSync(target);
     if (seen.has(real)) { skipped?.push(`${target}: a symbolic link to a folder already linted, not followed`); return; }
     seen.add(real);
     for (const e of fs.readdirSync(target)) {
-      if (!SKIP_DIRS.has(e) && !e.startsWith('.')) collect(path.join(target, e), files, seen, skipped);
+      if (!SKIP_DIRS.has(e) && !e.startsWith('.')) collect(path.join(target, e), files, seen, skipped, false);
     }
-  } else if (SOURCES.test(target)) files.push(target);
+  } else if (SOURCES.test(target) && !NOT_SOURCES.test(target)) files.push(target);
+  // Spec 0034 CJ1: a file named on the command line that the linter cannot read is said, not dropped.
+  else if (named) skipped?.push(`${target}: not a file type this linter reads`);
 }
 
 function lintFile(file, src, opts, out) {
@@ -657,7 +842,7 @@ function lintFile(file, src, opts, out) {
     lintHtml(src, file, opts, out);
     lintTailwind(src, file, opts, out);
   } else if (/\.(vue|svelte|astro)$/i.test(file)) lintComponent(src, file, opts, out);
-  else if (/\.(jsx|tsx)$/i.test(file)) lintTailwind(src, file, opts, out);
+  else if (SCRIPT.test(file)) lintScript(src, file, opts, out);
   else if (/\.(scss|less)$/i.test(file)) lintCss(parseCss(stripLineComments(src)), file, opts, out);
   else lintCss(parseCss(src), file, opts, out);
 }
@@ -684,8 +869,11 @@ function lint(targets, options = {}) {
   const seen = new Set();
   for (const t of targets) collect(t, files, seen, opts.skipped);
   let findings = [];
+  const sources = new Map(files.map((file) => [file, fs.readFileSync(file, 'utf8')]));
+  opts.vars = new Map();
+  for (const src of sources.values()) collectVars(src, opts.vars);
   for (const file of files) {
-    const src = fs.readFileSync(file, 'utf8');
+    const src = sources.get(file);
     const out = [];
     lintFile(file, src, opts, out);
     if (opts.diff) {
@@ -701,11 +889,14 @@ function lint(targets, options = {}) {
   // Spec 0030 X7: a file outside the working directory is named by its absolute path, not a chain of ../.
   const shown = (file) => { const rel = path.relative(process.cwd(), file); return !rel || rel.startsWith('..') ? path.resolve(file) : rel; };
   for (const f of findings) f.location = `${shown(f.file)}:${f.line}`;
+  if (opts.unresolved) opts.skipped.push(`${opts.unresolved} declaration${opts.unresolved === 1 ? '' : 's'} of font-size, line-height or letter-spacing whose custom property has several values or none in the linted files`);
+  // Spec 0034 CJ1: a run that read nothing has checked nothing, and says so.
+  const read = files.filter((file) => !/\.sass$/i.test(file)).length;
   return {
     mode: 'lint',
     files,
     findings,
-    verdict: verdictOf(findings),
+    verdict: read ? verdictOf(findings) : 'Nothing checked',
     notVerified: ['rendered measure, contrast, reflow and text spacing (run scripts/page-audit.js)', ...opts.skipped],
   };
 }
@@ -721,6 +912,7 @@ function verdictOf(findings) {
 
 function toMarkdown(report) {
   const tail = `\nVerdict: ${report.verdict}\nNot verified: ${report.notVerified.join('; ')}\n`;
+  if (report.verdict === 'Nothing checked') return `No source read: the linter reads CSS, SCSS, Less, HTML, Vue, Svelte, Astro and script files.\n${tail}`;
   if (!report.findings.length) return `No typography findings in ${report.files.length} file(s).\n${tail}`;
   const rows = new Map();
   for (const f of report.findings) {
@@ -772,7 +964,7 @@ if (require.main === module) {
     process.exit(2);
   }
   // Spec 0029 U2: exit only once the report has drained, or a piped report larger than the buffer is cut.
-  process.stdout.write(`${opts.json ? JSON.stringify(report, null, 2) : toMarkdown(report)}\n`, () => process.exit(report.findings.some((f) => f.severity === 'HIGH') ? 1 : 0));
+  process.stdout.write(`${opts.json ? JSON.stringify(report, null, 2) : toMarkdown(report)}\n`, () => process.exit(report.verdict === 'Nothing checked' ? 2 : report.findings.some((f) => f.severity === 'HIGH') ? 1 : 0));
 }
 
 module.exports = { parseCss, evaluator, zoomProfile, lint, toMarkdown, verdictOf, textFindings, isLanguageTag, languageTagFix };

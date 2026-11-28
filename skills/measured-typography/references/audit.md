@@ -21,8 +21,13 @@ every finding comes with a number.
 - `scripts/lint-css.js src` lints source with `file:line`: CSS, SCSS and Less,
   the `<style>` blocks of `.vue`, `.svelte` and `.astro` files, and Tailwind
   classes in markup and JSX, including `cn()`, `clsx()`, Vue `:class` and
-  Svelte `class:`. Only the interpolated parts of template literals are listed
-  as not verified. `--diff origin/main` lints only what a branch changed;
+  Svelte `class:`, and styles written in script: `styled` and `css` templates
+  and style objects (`fontSize: '5vw'`) in `.js` and `.ts` files. A value
+  written as `var(--token)` is checked with the token's value when the linted
+  files give it exactly one, so lint the token file together with the files
+  that use it. Interpolated parts of template literals and tokens with several
+  values are listed as not verified. A run that found no source to read ends
+  with the verdict Nothing checked and exit 2: it is not an approval. `--diff origin/main` lints only what a branch changed;
   `--rtl` adds the right-to-left checks when an RTL edition is planned.
 - `scripts/page-audit.js <url or file>` renders the page and checks reflow,
   measure and the leading for it, contrast, links told apart by colour alone,
