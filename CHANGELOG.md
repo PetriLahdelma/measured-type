@@ -4,6 +4,36 @@ Notable changes to Measured Type. Each release has full notes on the
 [releases page](https://github.com/PetriLahdelma/measured-type/releases), and
 each change has a spec in [`specs/`](specs/).
 
+## 1.10.0 (28 November 2026)
+
+The linter reads styles written in script and values behind tokens, the
+rendered audit can open the text a page hides at load, and every file in the
+repository is under a named license.
+
+### Added
+
+- `lint-css.js` reads styles written in script (spec 0034): CSS in
+  `styled`, `css` and `createGlobalStyle` templates and style objects such
+  as `fontSize: '6vw'`, in `.js`, `.ts`, `.mjs`, `.cjs`, `.mts` and `.cts`
+  files as well as `.jsx` and `.tsx`. A value written as `var(--token)` is
+  checked with the token's value when the linted files give it exactly one,
+  and Tailwind `leading-[14px]` and `text-[14px]` are read.
+- `page-audit.js --open`, `--click <selector>` and `--storage-state <file>`
+  (spec 0035) open details, dialogs and popovers, click what opens tabs and
+  menus, and load a signed-in session before every check.
+
+### Changed
+
+- A lint that found no source to read ends with the verdict Nothing checked
+  and exits 2 (spec 0034 CJ1). Before, it approved and exited 0, so a CI job
+  pointed at the wrong folder now fails.
+- `page-audit.js` counts the text a page hides at load under Not verified,
+  by kind, and no longer treats the content of a closed `<details>` as shown
+  (spec 0035).
+- `LICENSE` names every file: code is MIT and writing is CC BY-NC 4.0, as
+  `CONTRIBUTING.md` already split them (spec 0036). No file it named before
+  changes license.
+
 ## 1.9.0 (10 November 2026)
 
 The skill and the plugin are renamed `measured-typography`; the repository,
