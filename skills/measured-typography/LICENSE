@@ -4,7 +4,7 @@ This folder is the part of https://github.com/PetriLahdelma/measured-type that
 an install copies, so its notices travel with it.
 
 1. Text: CC BY-NC 4.0
-   SKILL.md and everything in references/.
+   SKILL.md, README.md and everything in references/.
    License: https://creativecommons.org/licenses/by-nc/4.0/legalcode
 
    Attribution: "Typography skill by Petri Lahdelma, adapting
@@ -23,7 +23,8 @@ an install copies, so its notices travel with it.
    here. If it matters to you, read the license or ask the rights holders.
 
 2. Code: MIT
-   Everything in scripts/ and package.json.
+   Everything in scripts/, package.json, package-lock.json and the plugin
+   manifest in .claude-plugin/.
 
    MIT License
 

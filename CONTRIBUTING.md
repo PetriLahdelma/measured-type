@@ -184,10 +184,13 @@ Pull requests are squash-merged. Small, focused ones are reviewed fastest.
 This repository uses more than one license, and a contribution takes the
 license of the files it changes:
 
-- **Text** (SKILL.md, `references/` and the prose in `evals/`) is CC BY-NC
-  4.0, because it adapts Richard Rutter's webtypography.net. Text you
-  contribute is shared under CC BY-NC 4.0 too.
-- **Code** (the scripts and tests) is MIT. Code you contribute is MIT too.
+- **Text** (SKILL.md, `references/`, `docs/`, `specs/`, the READMEs and
+  the other prose files, and the prose in `evals/` and `examples/`) is CC
+  BY-NC 4.0, because the skill adapts Richard Rutter's webtypography.net.
+  Text you contribute is shared under CC BY-NC 4.0 too.
+- **Code** (`scripts/`, `tools/`, the tests, the manifests and the pages and
+  stylesheets in `evals/` and `examples/`) is MIT. Code you contribute is MIT
+  too.
 - **Test fonts** must be under the SIL Open Font License, with the license
   file next to them.
 - **The Measured Type name and the artwork in `.github/brand/`** are not open
