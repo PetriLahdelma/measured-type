@@ -34,7 +34,13 @@ every finding comes with a number.
   text spacing, fonts and zoom, language and punctuation
   in the text the reader gets, numbers split from their units, synthesized
   bold and italic and text that moves when the web fonts arrive, plus the
-  checks of `screen-and-ui.md` and `product-ui.md`.
+  checks of `screen-and-ui.md` and `product-ui.md`. It audits the page as it
+  loads and counts the text it hides under Not verified. Text in tabs,
+  dialogs and menus is the reader's text too: add `--open` for details,
+  dialogs and popovers, `--click <selector>` for states the page opens itself
+  (`--click '[role=tab]'`), and `--storage-state auth.json` for a page behind
+  a sign-in (`npx playwright codegen --save-storage=auth.json <url>` writes
+  one).
 - **No browser installed?** `lint-css.js` and `estimate-measure.js` need only
   Node, no `npm install`. `page-audit.js --lite` (and any run where Playwright
   is missing) lints a local page and its stylesheets and lists every rendered
