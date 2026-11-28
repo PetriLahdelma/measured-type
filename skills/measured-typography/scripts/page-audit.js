@@ -25,6 +25,11 @@
  * --baseline <px|rem|--custom-property>, also baseline drift from a strict
  * grid at 1280, 768 and 375px (spec 0020).
  *
+ * Text the page hides at load is counted under Not verified (spec 0035). --open
+ * opens every details, dialog and popover first; --click <selector> (repeatable)
+ * clicks what opens the page's own states, such as tabs; --storage-state <file>
+ * loads cookies and local storage for a signed-in page.
+ *
  * Exit code 1 when a HIGH finding remains (verdict Block), 0 otherwise.
  * Requires Playwright: npm install && npx playwright install chromium.
  * With --lite, or when Playwright is missing, it lints a local page and its
@@ -65,6 +70,8 @@ function pageHelpers() {
       return parts.join(' > ');
     },
     visible(el) {
+      // Spec 0035 HS1: Chromium lays out a closed details and hidden=until-found, though nothing shows.
+      if (el.checkVisibility && !el.checkVisibility()) return false;
       const cs = getComputedStyle(el);
       if (!(el.getClientRects().length > 0 && cs.visibility !== 'hidden' && cs.display !== 'none')) return false;
       // Visually hidden text (a screen-reader-only class) is not on screen: clipped away, or a box
@@ -1054,6 +1061,40 @@ async function revealAll(page) {
   });
 }
 
+// Spec 0035 HS2: text in the loaded page that is not rendered, by what hides it.
+function hiddenText() {
+  const skip = 'head, script, style, template, noscript, select, option, optgroup, datalist, svg';
+  const kinds = new Map();
+  for (const el of document.body.querySelectorAll('*')) {
+    if (el.closest(skip) || !window.__mt.directText(el) || el.checkVisibility()) continue;
+    let kind;
+    const details = el.closest('details:not([open])');
+    if (details && !el.closest('summary')) kind = 'closed details';
+    else if (el.closest('dialog:not([open])')) kind = 'closed dialog';
+    else if ([...ancestors(el)].some((a) => a.hasAttribute('popover') && !a.matches(':popover-open'))) kind = 'popover not showing';
+    else if (el.closest('[hidden]')) kind = 'hidden attribute';
+    else if ([...ancestors(el)].some((a) => getComputedStyle(a).display === 'none')) kind = 'display: none from the stylesheet';
+    else continue;
+    kinds.set(kind, (kinds.get(kind) || 0) + 1);
+  }
+  return [...kinds];
+  function* ancestors(n) { for (let p = n; p && p !== document.body; p = p.parentElement) yield p; }
+}
+
+// Spec 0035 HS3: the states a browser opens itself, opened together without blocking each other.
+function openStates() {
+  for (const d of document.querySelectorAll('details:not([open])')) d.open = true;
+  for (const d of document.querySelectorAll('dialog:not([open])')) try { d.show(); } catch { /* a dialog that refuses stays closed and is counted */ }
+  for (const p of document.querySelectorAll('[popover]')) {
+    try {
+      if (p.matches(':popover-open')) continue;
+      p.popover = 'manual'; // an auto popover closes the others when it opens
+      p.showPopover();
+    } catch { /* a popover that refuses stays closed and is counted */ }
+  }
+  for (const h of document.querySelectorAll('[hidden="until-found"]')) h.removeAttribute('hidden');
+}
+
 const needsInstall = (err) => /Cannot find module 'playwright'|MT_NO_PLAYWRIGHT|Executable doesn't exist|playwright install/i.test(String(err && err.message));
 
 async function audit(target, opts = {}) {
@@ -1064,6 +1105,17 @@ async function audit(target, opts = {}) {
     throw new Error(`--baseline-tolerance must be a positive length in px, such as 0.5px; got ${opts.baselineTolerance}`);
   }
   if (opts.lite) return liteAudit(target);
+  // Spec 0035 HS5: a storage state is read before the browser starts, so a bad path fails at once.
+  let storageState;
+  if (opts.storageState !== undefined) {
+    try {
+      storageState = JSON.parse(require('node:fs').readFileSync(opts.storageState, 'utf8'));
+    } catch (err) {
+      throw new Error(`--storage-state ${opts.storageState}: ${err.code === 'ENOENT' ? 'no such file' : 'not a Playwright storage state (JSON)'}`);
+    }
+  }
+  const clicks = [].concat(opts.click || []);
+  let firstPage = true;
   const url = /^[a-z]+:\/\//i.test(target) ? target : pathToFileURL(path.resolve(target)).href;
   const own = !opts.browser;
   const browser = opts.browser || (await loadPlaywright().chromium.launch());
@@ -1075,7 +1127,11 @@ async function audit(target, opts = {}) {
     // Spec 0024 V3: the audit injects its helpers as a script tag and its overrides as style tags,
     // which a strict Content-Security-Policy blocks. Bypassing it changes nothing the reader sees.
     // Every page the audit opens comes through here, each in its own context.
-    const page = await browser.newPage({ viewport: { width, height }, bypassCSP: true, ...(colorScheme ? { colorScheme } : {}) });
+    const page = await browser.newPage({ viewport: { width, height }, bypassCSP: true, ...(colorScheme ? { colorScheme } : {}), ...(storageState ? { storageState } : {}) });
+    let inflight = 0;
+    page.on('request', () => inflight++);
+    page.on('requestfinished', () => inflight--);
+    page.on('requestfailed', () => inflight--);
     // Spec 0022 F3: with every font request refused, the page shows its fallback for good.
     if (noFonts) await page.route('**/*', (r) => (r.request().resourceType() === 'font' ? r.abort() : r.continue()));
     const response = await page.goto(url, { waitUntil: 'load' });
@@ -1085,6 +1141,28 @@ async function audit(target, opts = {}) {
       throw new Error(`${url} answered ${response.status()}: nothing was audited (an error response, not the page asked for)`);
     }
     await page.evaluate(() => document.fonts.ready);
+    // Spec 0035 HS3, HS4: open the states asked for, then let what they start settle.
+    const strict = firstPage;
+    firstPage = false;
+    if (opts.open) await page.evaluate(openStates);
+    for (const selector of clicks) {
+      let n;
+      try {
+        n = await page.evaluate((sel) => { const els = [...document.querySelectorAll(sel)]; for (const el of els) el.click(); return els.length; }, selector);
+      } catch {
+        await page.close();
+        throw new Error(`--click ${selector} is not a CSS selector`);
+      }
+      if (!n && strict) {
+        await page.close();
+        throw new Error(`--click ${selector} matched nothing at ${width}px: the state it should open was never reached, so nothing was audited`);
+      }
+      if (!n) notVerified.add(`the state --click ${selector} opens, at ${width}px (it matched nothing there)`);
+      for (let waited = 0, quiet = 0; waited < 5000 && quiet < 3; waited += 100) {
+        await page.waitForTimeout(100);
+        quiet = inflight > 0 ? 0 : quiet + 1;
+      }
+    }
     await revealAll(page);
     if (extraCss) await page.addStyleTag({ content: extraCss });
     await page.evaluate(pageHelpers);
@@ -1338,6 +1416,11 @@ async function audit(target, opts = {}) {
     }));
     if (unseen.shadows) notVerified.add(`text in ${unseen.shadows} shadow root${unseen.shadows === 1 ? '' : 's'} (open shadow DOM is not audited)`);
     if (unseen.frames) notVerified.add(`text in ${unseen.frames} iframe${unseen.frames === 1 ? '' : 's'} (audit the framed page on its own)`);
+    const hidden = await page.evaluate(hiddenText);
+    if (hidden.length) {
+      const total = hidden.reduce((n, [, c]) => n + c, 0);
+      notVerified.add(`text hidden at load at 1280px, ${total} element${total === 1 ? '' : 's'} (${hidden.map(([k, c]) => `${c} in ${k}`).join(', ')}): --open opens details, dialogs and popovers, and --click <selector> opens tabs and menus the page controls`);
+    }
     const breaks = new Map();
     const noteBreaks = (width, list) => {
       for (const b of list) {
@@ -1578,13 +1661,15 @@ async function audit(target, opts = {}) {
 
 if (require.main === module) {
   const args = process.argv.slice(2);
-  const usage = 'usage: page-audit.js <url|file.html> [--baseline 8px|0.5rem|--u] [--baseline-scope .prose] [--baseline-tolerance 0.5px] [--lite] [--json]';
-  const valued = { '--baseline': 'baseline', '--baseline-scope': 'baselineScope', '--baseline-tolerance': 'baselineTolerance' };
-  const opts = { lite: false };
+  const usage = 'usage: page-audit.js <url|file.html> [--open] [--click <selector>]... [--storage-state <file>] [--baseline 8px|0.5rem|--u] [--baseline-scope .prose] [--baseline-tolerance 0.5px] [--lite] [--json]';
+  const valued = { '--baseline': 'baseline', '--baseline-scope': 'baselineScope', '--baseline-tolerance': 'baselineTolerance', '--storage-state': 'storageState' };
+  const opts = { lite: false, click: [] };
   const rest = [];
   for (let i = 0; i < args.length; i++) {
     const [flag, inline] = args[i].split(/=(.*)/s);
     if (valued[flag]) opts[valued[flag]] = inline !== undefined ? inline : args[++i];
+    else if (flag === '--click') opts.click.push(inline !== undefined ? inline : args[++i]);
+    else if (flag === '--open') opts.open = true;
     else if (flag === '--lite') opts.lite = true;
     else if (flag !== '--json' && flag.startsWith('--')) {
       console.error(`unknown option ${flag}; ${usage}`);
