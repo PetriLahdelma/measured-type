@@ -18,7 +18,28 @@ function fontToolsReady(py = PY, env = process.env) {
   return spawnSync(py, ['-c', 'from fontTools.ttLib import TTFont'], { encoding: 'utf8', env }).status === 0;
 }
 
+// Spec 0037 TS1: a folder served on 127.0.0.1 for a test. The path is decoded first and then
+// checked, so neither /../ nor /..%2F reaches a file outside the folder.
+const TYPES = { '.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json' };
+function serveFolder(dir, index = 'page.html') {
+  const root = path.resolve(dir);
+  const server = require('node:http').createServer((req, res) => {
+    const missing = () => { res.writeHead(404); res.end(); };
+    let rel;
+    try {
+      rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+    } catch {
+      return missing();
+    }
+    const file = path.resolve(root, `.${path.sep}${rel === '/' ? index : rel}`);
+    if (!file.startsWith(root + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) return missing();
+    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
+    res.end(fs.readFileSync(file));
+  });
+  return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
 const NO_FONTTOOLS = `fontTools missing for ${PY} (set MT_PYTHON)`;
 const NO_TEST_FONTS = 'test fonts missing';
 
-module.exports = { PY, FONTS, EXAMPLES, GEORGIA, fontToolsReady, NO_FONTTOOLS, NO_TEST_FONTS };
+module.exports = { PY, FONTS, EXAMPLES, GEORGIA, fontToolsReady, serveFolder, NO_FONTTOOLS, NO_TEST_FONTS };

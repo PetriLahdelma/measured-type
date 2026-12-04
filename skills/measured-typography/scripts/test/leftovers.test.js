@@ -2,7 +2,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -11,6 +10,7 @@ const { chromium } = require('playwright');
 const SCRIPTS = path.join(__dirname, '..');
 const { lint, evaluator, toMarkdown } = require(path.join(SCRIPTS, 'lint-css.js'));
 const { audit } = require(path.join(SCRIPTS, 'page-audit.js'));
+const { serveFolder } = require('./helpers.js');
 
 let browser;
 test.before(async () => { browser = await chromium.launch(); });
@@ -73,13 +73,7 @@ test('X8 @font-face rules in an imported stylesheet are read by the rendered aud
   write('x8/fonts.css', '@font-face { font-family: "Imported Face"; src: url("missing.woff2") format("woff2"); }\n');
   const page = write('x8/page.html', '<!doctype html><html lang="en"><head><style>@import url("fonts.css"); p { font-family: "Imported Face", serif; }</style></head><body><main><p>Text in an imported face that has no font-display, which the audit should report as it does for a face in the page itself.</p></main></body></html>');
   // Over HTTP the imported sheet is same-origin and readable.
-  const server = http.createServer((req, res) => {
-    const file = path.join(tmp, 'x8', req.url === '/' ? 'page.html' : req.url.slice(1));
-    if (!fs.existsSync(file)) { res.writeHead(404); res.end(); return; }
-    res.writeHead(200, { 'content-type': file.endsWith('.css') ? 'text/css' : 'text/html' });
-    res.end(fs.readFileSync(file));
-  });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const server = await serveFolder(path.join(tmp, 'x8'));
   try {
     const r = await audit(`http://127.0.0.1:${server.address().port}/`, { browser });
     assert.ok(r.findings.some((f) => f.rule === 'MT-FONT-DISPLAY' && /Imported Face/.test(f.location)), JSON.stringify(r.findings.map((f) => f.rule)));
