@@ -46,3 +46,19 @@ reason.
 
 `npm run gate` passes from the repository root with nothing skipped that was
 not skipped before, and the change, its spec and its tests are in one commit.
+
+<!-- LLM-WIKI:START -->
+## Cross-project LLM-wiki
+
+This repo participates in the shared LLM-wiki at `~/SAPDevelop/llm-wiki`.
+
+Read before non-trivial work:
+- Start with a compact project memory packet: `~/SAPDevelop/llm-wiki/wiki/tools/llm-wiki-context.mjs --project "measured-type" --query "<task or topic>"`.
+- For broader retrieval, search adjacent concepts with `~/SAPDevelop/llm-wiki/wiki/tools/qmd-query.sh "measured-type <task or topic>"`.
+- Open relevant pages under `~/SAPDevelop/llm-wiki/wiki` before deciding.
+
+Write after durable discoveries:
+- Capture decisions, reusable gotchas, cross-project patterns, source summaries, and project-state changes with `~/SAPDevelop/llm-wiki/wiki/tools/llm-wiki-capture.mjs --project "measured-type" --kind decision --title "<title>" --summary "<what changed and why>"`.
+- Do not capture secrets, raw logs, transient TODOs, or live coordination state.
+- Do not edit compiled wiki pages from this repo. Capture first; the LLM-wiki ingest pass will file it into entities, concepts, patterns, or synthesis.
+<!-- LLM-WIKI:END -->
