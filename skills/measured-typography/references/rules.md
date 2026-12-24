@@ -90,7 +90,8 @@ Fixed `px` containers: page zoom scales them with the text, so the count
 holds, but the box stops fitting narrow windows and forces sideways scrolling
 (WCAG 1.4.10 asks for reflow at 320 CSS px); a reader who raises the default
 font size gets fewer characters per line in the same box. WCAG 1.4.8 (AAA)
-caps lines at 80 characters, just above Bringhurst's 45–75.
+does not ask the page to set lines of 80 characters or fewer: it asks that
+readers have a way to get them, which the browser may provide.
 
 **What the research says.** The range rests on comfort and convention, not
 on reading speed. Mary Dyson's review of the screen studies (*Line length
