@@ -56,7 +56,8 @@ On the 83 pages whose reading text set at least three full lines at 1280px
 
 Six in ten measured pages set lines longer than 75 characters, and fewer than
 a third sit inside the 45 to 75 band. The band is Bringhurst's, not a
-standard; WCAG 1.4.8, at AAA, caps lines at 80. The design system pages are
+standard; WCAG 1.4.8, at AAA, asks that readers can get lines of 80 characters
+or fewer, not that the page sets them. The design system pages are
 mostly their own typography guidance, and two thirds of them run past 75. The
 17 pages without three full lines are landing pages, dashboards and short
 indexes; one docs page's selector matched short interface paragraphs (9.8
@@ -151,3 +152,10 @@ and are in the corpus. The 1.6× zoom bar and the 16px reading floor are this
 project's conventions. Reproduce with `node evals/0028/run.js --out <folder>`,
 then `node evals/0028/analyze.js <folder>` and
 `NODE_PATH=skills/measured-type/node_modules node evals/0028/spotcheck.js <folder>`.
+
+## Corrections
+
+- 24 December 2026: "Line length" said that WCAG 1.4.8 caps lines at 80. The
+  criterion asks for [a mechanism that gives readers](https://www.w3.org/WAI/WCAG22/Understanding/visual-presentation.html)
+  lines of 80 characters or fewer, and the browser may provide it. No
+  measurement or result changed.
