@@ -64,6 +64,46 @@ every correction and incident. How to run the cases yourself:
 
 ## Proofs
 
+### One dashboard, one prompt
+
+<p>
+<img alt="The services table of a test dashboard before and after one run with the skill: 9 blocking findings, then none." src="images/dashboard-before-after.png" width="100%">
+</p>
+
+The "before" is the untouched input of
+[`h2h-dashboard`](../evals/h2h-dashboard/files/); the "after" is
+[one run](../evals/results/h2h-2/runs/h2h-dashboard/epuilv/) with the skill on
+Claude Opus 5.5, chosen for the picture from the four Opus runs with the skill
+in head-to-heads 2 and 3. All four pass `page-audit.js` with no findings; the
+input has 9 HIGH. The four marks are what a reader sees, not a list of the
+nine: the audit counts the cut-off name and the digits below HIGH and does not
+look for status given by colour alone. This is a before and after, not a
+comparison with the bare model: the runs without the skill fixed the graded
+faults too (24/24 against 24/24 in head-to-head 2).
+
+`node tools/readme-images.js` redraws the README's images from the committed
+pages and reads the numbers from the scripts.
+
+### Fluid type under zoom
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../.github/brand/zoom-200-dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="../.github/brand/zoom-200-light.png">
+  <img alt="The word Type at 100% and 200% browser zoom on a 1280px window. Body text in fixed rem grows 2.00 times. A fluid hero, clamp(2.5rem, 2.0833rem + 1.8519vw, 3.75rem), written without the skill, grows only 1.58 times. The hero written with the skill, clamp(3.25rem, 2.9167rem + 1.4815vi, 4.25rem), grows 1.71 times." src="../.github/brand/zoom-200-light.png" width="100%">
+</picture>
+</p>
+
+| At 200% zoom on a 1280px window | 100% | 200% | Growth |
+|---|--:|--:|--:|
+| Body text, `1rem` | 16.0px | 32.0px | 2.00× |
+| Hero written without the skill | 57.0px | 90.4px | 1.58× |
+| Hero written with the skill | 65.6px | 112.3px | 1.71× |
+
+Zoom doubles `rem` but halves the CSS viewport, so the viewport term in a
+fluid size stops growing. WCAG 1.4.4 sets no ratio of its own; the 1.6× bar
+is this project's.
+
 ### `ch` is the width of the zero
 
 The same `66ch` sets different measures in different faces, so the skill
