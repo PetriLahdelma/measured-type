@@ -31,7 +31,8 @@ test('V1 the install line and the before-and-after image come before the first s
   assert.match(top, /npx skills add PetriLahdelma\/measured-type --skill measured-typography --agent claude-code -g/);
   assert.match(top, /src="docs\/images\/recipe-before-after\.png"/);
   assert.doesNotMatch(top, /\b(block|fail|fault|error)/i);
-  const install = text.slice(text.indexOf('\n## Install\n'));
+  const install = text.split('\n## Install\n')[1]?.split('\n## ')[0];
+  assert.ok(install, 'no Install section');
   const firstBlock = /```bash\n([\s\S]*?)```/.exec(install);
   assert.ok(firstBlock, 'no bash block in Install');
   assert.match(firstBlock[1], /npx skills add PetriLahdelma\/measured-type --skill measured-typography --agent claude-code -g/);
