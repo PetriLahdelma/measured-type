@@ -1,7 +1,8 @@
 # Spec 0027: a README that shows the number first
 
 Status: accepted 5 November 2026. Each requirement has an ID; the test that
-proves it carries the same ID in its name (`tools/test/readme.test.js`).
+proves it carries the same ID in its name (`tools/test/readme.test.js`). Spec
+0038 replaces W2 on what comes first.
 
 ## Why
 

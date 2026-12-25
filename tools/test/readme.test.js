@@ -1,4 +1,4 @@
-// Spec 0027: a README that shows the number first. Test names carry the spec IDs.
+// Spec 0027 (W) and spec 0038 (V): a README that shows the result first. Test names carry the spec IDs.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -25,18 +25,49 @@ test('W1 the README stays within 1,650 words outside code and HTML', () => {
   assert.ok(n <= 1650, `${n} words`);
 });
 
-test('W2 Install is the first section, opens with the two commands, and the zoom image follows', () => {
+test('V1 the install line and the before-and-after image come before the first section, and Install opens with the two commands', () => {
   const text = readme();
-  const sections = [...text.matchAll(/^## (.+)$/gm)].map((m) => m[1]);
-  assert.equal(sections[0], 'Install', `first section is "${sections[0]}"`);
-  const install = text.slice(text.indexOf('## Install'), text.indexOf(`## ${sections[1]}`));
+  const top = text.slice(0, text.indexOf('\n## '));
+  assert.match(top, /npx skills add PetriLahdelma\/measured-type --skill measured-typography --agent claude-code -g/);
+  assert.match(top, /src="docs\/images\/recipe-before-after\.png"/);
+  assert.doesNotMatch(top, /\b(block|fail|fault|error)/i);
+  const install = text.split('\n## Install\n')[1]?.split('\n## ')[0];
+  assert.ok(install, 'no Install section');
   const firstBlock = /```bash\n([\s\S]*?)```/.exec(install);
   assert.ok(firstBlock, 'no bash block in Install');
   assert.match(firstBlock[1], /npx skills add PetriLahdelma\/measured-type --skill measured-typography --agent claude-code -g/);
   assert.match(firstBlock[1], /npm install && npx playwright install chromium/);
-  const next = text.slice(text.indexOf(`## ${sections[1]}`), text.indexOf(`## ${sections[2]}`));
-  assert.match(next, /zoom-200-light\.png/, 'the zoom image is not in the section after Install');
-  assert.match(next, /\| Hero written with the skill \|/, 'the zoom table is not in the section after Install');
+});
+
+test('V2 the costs, the caveats, the paid work question and the zoom table are in docs/, and the README keeps the tie', () => {
+  const when = read('docs/when-to-use.md');
+  for (const re of [/\*\*Where it helps\.\*\*/, /\*\*What it costs\.\*\* 7% to 25% more tokens/, /\*\*When to skip it\.\*\*/, /26 of 26/, /## Can I use it in paid work\?/]) assert.match(when, re);
+  const evidence = read('docs/evidence.md');
+  assert.match(evidence, /zoom-200-light\.png/);
+  assert.match(evidence, /\| Hero written with the skill \|/);
+  assert.match(readme(), /a current model with a browser gets there on its own\. The recipe above\s+is a worked example, not one of the tests/);
+});
+
+test('V3 the README images are drawn from pages in the repository', () => {
+  const { PAGES } = require('../readme-images.js');
+  for (const page of Object.values(PAGES)) assert.ok(fs.existsSync(path.join(ROOT, page)), page);
+  for (const name of ['recipe-before-after', 'recipe-details', 'article-before-after']) assert.ok(readme().includes(`docs/images/${name}.png`), name);
+});
+
+test('V4 Robert Bringhurst is credited before any other source', () => {
+  const text = readme();
+  const at = text.indexOf('Robert Bringhurst');
+  assert.ok(at > 0 && at < text.indexOf('Richard Rutter') && at < text.indexOf('webtypography.net'));
+});
+
+test('V5 the recipe pair has the same words, typeface and colours', () => {
+  const text = (name) => read(`examples/recipe/${name}.html`).replace(/^[\s\S]*<body>/, '').replace(/<\/t[dr]>/g, ' ').replace(/<[^>]+>/g, '')
+    .replace(/1\/2/g, '½').replace(/(\d)\s+½/g, '$1½').replace(/×/g, 'x').replace(/[“”"’'–-]/g, '').replace(/\s+/g, ' ').trim();
+  assert.equal(text('after'), text('before'));
+  const css = (name) => read(`examples/recipe/${name}.css`);
+  const all = (name, re) => [...new Set(css(name).match(re))].sort();
+  assert.deepEqual(all('after', /#[0-9a-f]{6}\b/g), all('before', /#[0-9a-f]{6}\b/g));
+  assert.deepEqual(all('after', /font-family: [^;]+;/g), all('before', /font-family: [^;]+;/g));
 });
 
 test('W3 every docs page is linked from the README and every relative link resolves', () => {
