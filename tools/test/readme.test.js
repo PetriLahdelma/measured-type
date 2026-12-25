@@ -70,6 +70,20 @@ test('V5 the recipe pair has the same words, typeface and colours', () => {
   assert.deepEqual(all('after', /font-family: [^;]+;/g), all('before', /font-family: [^;]+;/g));
 });
 
+test('V6 the seven badges sit in one row between the banner and the opening line, each once', () => {
+  const text = readme();
+  const row = text.slice(text.indexOf('</h1>'), text.indexOf('**Fine-tuning'));
+  const badges = [
+    'img.shields.io/badge/agent_skill', 'www.skills.sh/b/PetriLahdelma/measured-type', 'img.shields.io/badge/evals',
+    'img.shields.io/badge/license', 'img.shields.io/github/last-commit/', 'img.shields.io/github/stars/', 'clones.json',
+  ];
+  for (const badge of badges) {
+    assert.ok(row.includes(badge), `${badge} is not in the row`);
+    assert.equal(text.split(badge).length, 2, `${badge} is not there exactly once`);
+  }
+  assert.match(row, /skills\.sh\/petrilahdelma\/measured-type\/measured-typography\)/);
+});
+
 test('W3 every docs page is linked from the README and every relative link resolves', () => {
   const text = readme();
   assert.ok(docs().length >= 3, `only ${docs().length} docs pages`);

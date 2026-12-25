@@ -4,6 +4,14 @@
   <img alt="Measured Type. Type, with proof. An agent skill for considered web typography." src=".github/brand/readme-header-light.svg" width="100%">
 </picture></h1>
 
+[![Agent skill: skills CLI, Claude Code and gh skill](https://img.shields.io/badge/agent_skill-skills_CLI%2C_Claude_Code_and_gh_skill-20211F)](skills/measured-typography/SKILL.md)
+[![skills.sh installs](https://www.skills.sh/b/PetriLahdelma/measured-type)](https://www.skills.sh/petrilahdelma/measured-type/measured-typography)
+[![Evals: 5 development, 3 held-out and 6 head-to-head cases](https://img.shields.io/badge/evals-5_dev_%2B_3_held--out_%2B_6_head--to--head-B33A32)](#evidence)
+[![License: CC BY-NC 4.0 text, MIT code](https://img.shields.io/badge/license-CC_BY--NC_4.0_text%2C_MIT_code-61645E)](LICENSE)
+[![Last commit](https://img.shields.io/github/last-commit/PetriLahdelma/measured-type?color=61645E)](https://github.com/PetriLahdelma/measured-type/commits/main)
+[![GitHub stars](https://img.shields.io/github/stars/PetriLahdelma/measured-type?style=flat&color=61645E)](https://github.com/PetriLahdelma/measured-type/stargazers)
+[![Git clones since launch](https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2FPetriLahdelma%2F8f94b2f1820082384e15ae2d97710060%2Fraw%2Fclones.json)](https://gist.github.com/PetriLahdelma/8f94b2f1820082384e15ae2d97710060)
+
 **Fine-tuning for the type on your pages.** Your agent builds the page. This
 skill gives it a typographer's finish: line length, leading, scale, spacing,
 figures and punctuation. For Claude Code, Codex and Cursor.
@@ -158,8 +166,6 @@ A page it got wrong is the best contribution:
 See [CONTRIBUTING.md](CONTRIBUTING.md), the [Code of Conduct](CODE_OF_CONDUCT.md),
 [SECURITY.md](SECURITY.md) and the [changelog](CHANGELOG.md). Questions go to
 [Discussions](https://github.com/PetriLahdelma/measured-type/discussions).
-
-[![Git clones since launch](https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2FPetriLahdelma%2F8f94b2f1820082384e15ae2d97710060%2Fraw%2Fclones.json)](https://gist.github.com/PetriLahdelma/8f94b2f1820082384e15ae2d97710060)
 
 ## Support Measured Type
 
