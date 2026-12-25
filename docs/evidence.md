@@ -81,8 +81,13 @@ look for status given by colour alone. This is a before and after, not a
 comparison with the bare model: the runs without the skill fixed the graded
 faults too (24/24 against 24/24 in head-to-head 2).
 
-`node tools/readme-images.js` redraws the README's images from the committed
-pages and reads the numbers from the scripts.
+`node tools/readme-images.js` redraws this image and the README's from the
+committed pages and reads the numbers from the scripts.
+
+### Long lines on public pages
+
+The [second corpus run](../evals/results/0029/) audited 100 public pages. Of
+the 83 whose lines could be measured, 49 ran past 75 characters.
 
 ### Fluid type under zoom
 

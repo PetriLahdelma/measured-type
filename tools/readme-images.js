@@ -4,10 +4,11 @@
  *
  *   node tools/readme-images.js        # needs the skill's Playwright and Chromium
  *
- * The dashboard is the untouched eval input beside the output of one committed
- * run with the skill; the article is examples/editorial/. The pages are
- * screenshots, never redrawn, and every number on the images is read from the
- * skill's own scripts while they run. system-ui and Helvetica are whatever the
+ * The recipe and the article are the pages in examples/. The dashboard, in
+ * docs/evidence.md, is the untouched eval input beside the output of one
+ * committed run with the skill. The pages are screenshots, never redrawn, and
+ * every number on the images is read from the skill's own scripts while they
+ * run. system-ui and Helvetica are whatever the
  * machine has, so a redraw on another system changes those letterforms.
  */
 const fs = require('node:fs');
@@ -20,6 +21,8 @@ const SKILL = path.join(ROOT, 'skills', 'measured-typography');
 const OUT = path.join(ROOT, 'docs', 'images');
 const FONTS = path.join(ROOT, 'evals', 'ofl-feature-check', 'files', 'fonts');
 const PAGES = {
+  recipeBefore: 'examples/recipe/before.html',
+  recipeAfter: 'examples/recipe/after.html',
   dashboardBefore: 'evals/h2h-dashboard/files/dashboard.html',
   dashboardAfter: 'evals/results/h2h-2/runs/h2h-dashboard/epuilv/outputs/dashboard.fixed.html',
   articleBefore: 'examples/editorial/before.html',
@@ -64,6 +67,8 @@ async function draw() {
   if (before.approved || !after.approved || !after.clean) throw new Error('the dashboard verdicts are not Block and then a clean Approve');
   const faint = /section\.kpis > div\.kpi > p\.kpi-label`, `thead > tr > th` \| ([\d.]+):1/.exec(before.text);
   if (!faint) throw new Error('the audit no longer reports the column heads');
+  // The point of the recipe pair: the page was already fine.
+  if (!audit('recipeBefore').approved || !audit('recipeAfter').approved) throw new Error('the audit no longer approves both recipe pages');
   const lines = { before: charactersPerLine('articleBefore'), after: charactersPerLine('articleAfter') };
   fs.mkdirSync(OUT, { recursive: true });
 
@@ -137,30 +142,80 @@ async function draw() {
       .num { font-size: 84px; line-height: 88px; letter-spacing: -0.02em; margin-top: 14px; }
       .unit { font-size: 24px; line-height: 30px; }`);
 
-    // The social card: the status and number columns only, large enough for a feed.
-    const columns = async (key) => {
-      await open(key);
-      const ths = await rects('thead th');
-      const [t] = await rects('table');
-      const top = ths[0].y;
-      const from = ths[1].x - 6;
-      const clip = { x: from, y: top, width: t.x + t.width - from, height: t.y + t.height - top };
-      return data(await page.screenshot({ clip }));
+    // The recipe, set twice, in a narrow window so the type is large enough to judge.
+    const NARROW = { width: 496, height: 900 };
+    const recipe = await browser.newPage({ viewport: NARROW, deviceScaleFactor: 4 });
+    const openRecipe = async (key) => { await recipe.goto(pathToFileURL(file(key)).href); await recipe.evaluate(() => document.fonts.ready); };
+    const snap = async (clip) => data(await recipe.screenshot({ clip }));
+    // The box of a phrase; phrases sit inside one text node and on one line.
+    const phrase = (text) => recipe.evaluate((t) => {
+      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const at = n.data.indexOf(t);
+        if (at === -1) continue;
+        const r = document.createRange();
+        r.setStart(n, at);
+        r.setEnd(n, at + t.length);
+        const box = r.getBoundingClientRect();
+        return { x: box.x, y: box.y, width: box.width, height: box.height };
+      }
+      throw new Error(`"${t}" is not on the page`);
+    }, text);
+    const ZOOM = 1.8;
+    const crop = async (key, parts, bleed) => {
+      await openRecipe(key);
+      const boxes = [];
+      for (const part of parts) boxes.push(await phrase(part));
+      const r = span(boxes);
+      const clip = { x: r.x - bleed, y: r.y + r.height / 2 - 12, width: r.width + 2 * bleed, height: 25 };
+      return `<img src="${await snap(clip)}" width="${clip.width * ZOOM}">`;
     };
-    const cb = await columns('dashboardBefore');
-    const ca = await columns('dashboardAfter');
-    const mark2 = data(fs.readFileSync(path.join(ROOT, '.github', 'brand', 'wordmark-primary.svg'))).replace('image/png', 'image/svg+xml');
+    // The amounts column, cut at the same place on both pages.
+    const amounts = async (key, first) => {
+      await openRecipe(key);
+      const r = await phrase(first);
+      const clip = { x: 320, y: r.y + r.height / 2 - 14, width: 152, height: 152 };
+      return `<img src="${await snap(clip)}" width="${clip.width * ZOOM}">`;
+    };
+    const full = {};
+    const top = {};
+    for (const key of ['recipeBefore', 'recipeAfter']) {
+      await openRecipe(key);
+      full[key] = await snap({ x: 0, y: 16, width: 496, height: 840 });
+      top[key] = await snap({ x: 0, y: 28, width: 496, height: 330 });
+    }
+    await compose('recipe-before-after', W, `<div class="two">
+      <div><p>Before</p><div class="shot"><img src="${full.recipeBefore}" width="486"></div></div>
+      <div><p>After</p><div class="shot"><img src="${full.recipeAfter}" width="486"></div></div></div>`, `
+      body { padding: 8px 6px 6px; }
+      .two { display: grid; grid-template-columns: 488px 488px; gap: 12px; }
+      .two p { font-size: 22px; line-height: 40px; padding-left: 24px; }
+      .two div + div p { color: #b33a32; font-style: italic; }`);
+
+    const DETAILS = [
+      ['Quotes', ['"pulla", and it\'s'], ['“', 'pulla', '”, and it’s'], 1, 1],
+      ['Ranges, fractions', ['12-16 buns, 2 1/2 hours'], ['12–16 buns, 2½\u00a0hours'], 1, 1],
+      ['Figures in a sentence', ['1958 on, in a 30 x 40 cm'], ['1958 on, in a 30\u00a0×\u00a040\u00a0cm'], 1, 1],
+    ];
+    const rows = [];
+    for (const [name, was, is, bleedWas, bleedIs] of DETAILS) rows.push([name, await crop('recipeBefore', was, bleedWas), await crop('recipeAfter', is, bleedIs)]);
+    rows.push(['Figures in a column', await amounts('recipeBefore', '250 ml'), await amounts('recipeAfter', '250')]);
+    await compose('recipe-details', W, rows.map(([name, was, is]) => `<div class="row"><p>${name}</p><div>${was}</div><div>${is}</div></div>`).join(''), `
+      body { padding: 14px 24px; background: #fbf7f0; }
+      .row { display: grid; grid-template-columns: 180px 372px 372px; gap: 14px; align-items: center; padding: 16px 0; border-top: 1px solid #e4dacb; }
+      .row:first-child { border-top: 0; }
+      .row p { font-size: 21px; line-height: 27px; color: #6b5f57; }`);
+
+    // The social card: the top of the same pair, large enough for a feed.
+    const wordmark = `data:image/svg+xml;base64,${fs.readFileSync(path.join(ROOT, '.github', 'brand', 'wordmark-primary.svg')).toString('base64')}`;
     await compose('social-preview', 1280, `
-      <img class="word" src="${mark2}">
-      <h1>One prompt. <em class="red">${plural(before.high, 'blocking fault')}</em> to none.</h1>
-      <div class="two"><div><p>Before</p><div class="shot"><img src="${cb}" width="558"></div></div><div><p>After</p><div class="shot"><img src="${ca}" width="558"></div></div></div>
-      <p class="foot">An agent skill that fixes web typography and measures the result in a browser.</p>`, `
-      body { padding: 44px 64px; height: 640px; }
-      .word { height: 58px; }
-      h1 { font-size: 72px; line-height: 80px; font-weight: 400; letter-spacing: -0.02em; margin: 26px 0 20px; }
-      .two { display: grid; grid-template-columns: 560px 560px; gap: 32px; }
-      .two p { font-size: 24px; line-height: 32px; font-weight: 600; margin-bottom: 6px; }
-      .foot { position: absolute; bottom: 40px; font-size: 28px; line-height: 34px; }`, 640);
+      <img class="word" src="${wordmark}">
+      <h1>The same page, <em class="red">fine-tuned.</em></h1>
+      <div class="two"><div class="shot"><img src="${top.recipeBefore}" width="558"></div><div class="shot"><img src="${top.recipeAfter}" width="558"></div></div>`, `
+      body { padding: 36px 64px; height: 640px; }
+      .word { height: 52px; }
+      h1 { font-size: 76px; line-height: 84px; font-weight: 400; letter-spacing: -0.02em; margin: 14px 0 22px; }
+      .two { display: grid; grid-template-columns: 560px 560px; gap: 32px; }`, 640);
   } finally {
     await browser.close();
   }

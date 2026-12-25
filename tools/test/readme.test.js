@@ -29,7 +29,8 @@ test('V1 the install line and the before-and-after image come before the first s
   const text = readme();
   const top = text.slice(0, text.indexOf('\n## '));
   assert.match(top, /npx skills add PetriLahdelma\/measured-type --skill measured-typography --agent claude-code -g/);
-  assert.match(top, /src="docs\/images\/dashboard-before-after\.png"/);
+  assert.match(top, /src="docs\/images\/recipe-before-after\.png"/);
+  assert.doesNotMatch(top, /\b(block|fail|fault|error)/i);
   const install = text.slice(text.indexOf('\n## Install\n'));
   const firstBlock = /```bash\n([\s\S]*?)```/.exec(install);
   assert.ok(firstBlock, 'no bash block in Install');
@@ -43,19 +44,29 @@ test('V2 the costs, the caveats, the paid work question and the zoom table are i
   const evidence = read('docs/evidence.md');
   assert.match(evidence, /zoom-200-light\.png/);
   assert.match(evidence, /\| Hero written with the skill \|/);
-  assert.match(readme(), /the dashboard above among them, a current model with a browser gets\s+there on its own/);
+  assert.match(readme(), /a current model with a browser gets there on its own\. The recipe above\s+is a worked example, not one of the tests/);
 });
 
 test('V3 the README images are drawn from pages in the repository', () => {
   const { PAGES } = require('../readme-images.js');
   for (const page of Object.values(PAGES)) assert.ok(fs.existsSync(path.join(ROOT, page)), page);
-  for (const name of ['dashboard-before-after', 'article-before-after']) assert.ok(readme().includes(`docs/images/${name}.png`), name);
+  for (const name of ['recipe-before-after', 'recipe-details', 'article-before-after']) assert.ok(readme().includes(`docs/images/${name}.png`), name);
 });
 
 test('V4 Robert Bringhurst is credited before any other source', () => {
   const text = readme();
   const at = text.indexOf('Robert Bringhurst');
   assert.ok(at > 0 && at < text.indexOf('Richard Rutter') && at < text.indexOf('webtypography.net'));
+});
+
+test('V5 the recipe pair has the same words, typeface and colours', () => {
+  const text = (name) => read(`examples/recipe/${name}.html`).replace(/^[\s\S]*<body>/, '').replace(/<\/t[dr]>/g, ' ').replace(/<[^>]+>/g, '')
+    .replace(/1\/2/g, '½').replace(/(\d)\s+½/g, '$1½').replace(/×/g, 'x').replace(/[“”"’'–-]/g, '').replace(/\s+/g, ' ').trim();
+  assert.equal(text('after'), text('before'));
+  const css = (name) => read(`examples/recipe/${name}.css`);
+  const all = (name, re) => [...new Set(css(name).match(re))].sort();
+  assert.deepEqual(all('after', /#[0-9a-f]{6}\b/g), all('before', /#[0-9a-f]{6}\b/g));
+  assert.deepEqual(all('after', /font-family: [^;]+;/g), all('before', /font-family: [^;]+;/g));
 });
 
 test('W3 every docs page is linked from the README and every relative link resolves', () => {
