@@ -32,3 +32,7 @@ their own and stay linked.
 - **V5** The recipe pair keeps its promise: both pages have the same words
   once punctuation, spacing and fractions are set aside, and both stylesheets
   use the same typeface and the same colours.
+- **V6** The seven badges (agent skill, skills.sh installs, evals, licence,
+  last commit, stars and clones) sit in one row between the banner and the
+  opening line, each once. The first version of this README dropped six of
+  them without saying so, and the maintainer asked where they went.
