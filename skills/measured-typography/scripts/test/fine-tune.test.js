@@ -247,6 +247,9 @@ test('BA6 a changed typeface is named, a new fallback behind the same face is no
   assert.match(swapped.a.stdout, /Typefaces: changed.*Georgia.*Verdana/);
   const same = pair(page('<p>Words.</p>', css('Georgia, serif')), page('<p>Words.</p>', css('"Georgia", "Georgia fallback", serif')));
   assert.match(same.a.stdout, /Typefaces: the same \(Georgia\)/);
+  const at = (wide, narrow) => page('<p>Words.</p>', `${css(wide)} @media (max-width: 600px) { ${css(narrow)} }`);
+  const traded = pair(at('Georgia', 'Verdana'), at('Verdana', 'Georgia'));
+  assert.match(traded.a.stdout, /Typefaces: changed at 1280px, before Georgia, after Verdana\nTypefaces: changed at 375px, before Verdana, after Georgia/);
 });
 
 test('BA7 --selector crops the pictures and after reuses it; a long page is cut and says so', () => {

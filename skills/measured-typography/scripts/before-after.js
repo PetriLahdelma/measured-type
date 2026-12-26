@@ -221,7 +221,7 @@ async function shadowRoots(page) {
 
 async function capture(browser, target, selector) {
   const url = /^[a-z]+:\/\//i.test(target) ? target : pathToFileURL(path.resolve(target)).href;
-  const state = { target, selector, cut: {}, views: {} };
+  const state = { target, recorded: new Date().toISOString(), selector, cut: {}, views: {} };
   const pictures = {};
   for (const [width] of WIDTHS) {
     const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 2, reducedMotion: 'reduce' });
@@ -305,8 +305,11 @@ function report(before, after) {
   }
   if (caseOnly.length) lines.push(`Case only: ${caseOnly.slice(0, 20).join(', ')}${caseOnly.length > 20 ? ` and ${caseOnly.length - 20} more` : ''}`);
   const views = [before, after].map((s) => Object.values(s.views));
-  const [was, now] = views.map((list) => [...new Set(list.flatMap((v) => v.typefaces))].sort().join(', '));
-  lines.push(was === now ? `Typefaces: the same (${now})` : `Typefaces: changed, before ${was}, after ${now}`);
+  const faces = WIDTHS.map(([w]) => [before, after].map((s) => s.views[w].typefaces.join(', ')));
+  const changed = faces.map(([was, now]) => was !== now);
+  if (!changed.includes(true)) lines.push(`Typefaces: the same (${[...new Set(views[1].flatMap((v) => v.typefaces))].sort().join(', ')})`);
+  else if (String(faces[0]) === String(faces[1])) lines.push(`Typefaces: changed, before ${faces[0][0]}, after ${faces[0][1]}`);
+  else faces.forEach(([was, now], i) => { if (changed[i]) lines.push(`Typefaces: changed at ${WIDTHS[i][0]}px, before ${was}, after ${now}`); });
   const has = (key) => views.flat().some((v) => v.cannot[key] > 0);
   const unread = [has('drawn') && 'text the stylesheet draws (::before, ::after)', has('frames') && 'text in frames', has('shadows') && 'text in shadow roots'].filter(Boolean);
   if (unread.length) lines.push(`Not verified: ${unread.join('; ')}`);
