@@ -48,8 +48,9 @@ each, look first, then change only what gains from it.
 
 ### 1. Line length and leading
 
-Count the lines with `measure-line.js` and set the leading for that count: a
-longer line needs more, a shorter one less (`rules.md` 2.1.2 and 2.2.1). The
+Measure the characters per line with `measure-line.js` and set the leading for
+that length, at or above the floor it prints: a longer line needs more, a
+shorter one less (`rules.md` 2.1.2 and 2.2.1). The
 body line this gives is the unit for all the space that follows.
 
 ### 2. Scale and weight
@@ -100,8 +101,8 @@ that suits one width spoils another (`rules.md` 2.4.8).
 - The gain needs a new typeface, new wording or a new layout. Suggest it after
   the report, once.
 
-Three good changes are a finished pass. A page where everything moved has been
-redesigned, not tuned.
+A few changes that the reader feels are a finished pass. A page where everything
+moved has been redesigned, not tuned.
 
 ## The report
 

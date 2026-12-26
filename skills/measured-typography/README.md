@@ -39,8 +39,8 @@ calls them:
   Chromium that Playwright downloads once (`npx playwright install chromium`,
   about 150 MB) and fetch that page's own resources, nothing else.
 - `before-after.js` opens the page the same way and writes its words and
-  pictures of it to a folder, `.measured-type` unless you name another, which
-  git ignores.
+  pictures of it to a folder of its own, `.measured-type` unless you name
+  another, which git ignores.
 - `lint-css.js`, `estimate-measure.js`, `type-scale.js`, `contrast-fix.js`
   and `apca.js` read local files and arguments, with no network.
 - `font-features.py` and `fallback-metrics.py` read font files with

@@ -8,21 +8,21 @@
  *
  * The page is a file or a URL, such as a dev server. `before` records the
  * words, the typefaces and full-page pictures at 1280 and 375px. `after`
- * compares the words and draws before-after.html (both widths, side by side)
+ * compares the words at both widths and draws before-after.html (both widths, side by side)
  * and before-after.png (the desktop pair).
  *
  * Options:
  *   --selector S   crop the pictures to the first element S matches; `after`
  *                  reuses the selector of the record. Words are always compared
  *                  over the whole page.
- *   --out DIR      where the files go (default .measured-type, which ignores
- *                  itself in git)
+ *   --out DIR      where the files go (default .measured-type): a folder of
+ *                  their own, which ignores itself in git
  *   --replace      let `before` replace an earlier record
  *
  * What counts as the same words: quotes, dashes, spaces, soft hyphens and the
  * ellipsis are set aside; x between numbers is ×, 1/2 is ½ and (c) is ©. A
  * minus sign, a decimal mark, a currency or percent sign and an apostrophe
- * inside a word still count. Words that only changed case are listed apart.
+ * still count. Words that only changed case are listed apart.
  *
  * Exit code 0 when every word was kept, 1 when one was added, dropped or
  * replaced, 2 when nothing could be compared. Requires Playwright: npm install
@@ -50,14 +50,26 @@ const RAISED_DIGITS = '⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉
 const TOKEN = new RegExp([
   `[\\p{L}\\p{M}][\\p{L}\\p{M}\u200c\u200d${JOIN}${RAISED}]*`, // a word
   `\\p{Nd}[\\p{Nd}${JOIN}]*`, // a number, up to its decimal mark
-  '(?<=\\p{Nd})[.,:/](?=\\p{Nd})', // the marks that change a number's value
-  '¬', // a minus sign or a range, marked in tokens()
+  `(?<=\\p{Nd}${JOIN}*)[.,:/](?=${JOIN}*\\p{Nd})`, // the marks that change a number's value
+  '[¬¦]', // a minus sign or a range and a possessive apostrophe, marked in tokens()
   '[%‰&@#*§¶]|(?!\\p{Sk})\\p{S}', // signs that carry meaning
 ].join('|'), 'gu');
 
+// The apostrophe of "the cats' bowls" looks like a closing quote. It is one only if a quote is open.
+function markPossessives(text) {
+  let open = false;
+  return text.replace(new RegExp(`(?<=(\\p{L}|\\p{N})?[${JOIN}${RAISED}]*)['‘’](?=[${JOIN}${RAISED}]*([\\p{L}\\p{N}])?)`, 'gu'), (mark, prev, next, at) => {
+    if (prev && next) return mark;
+    if (next) { open = true; return mark; }
+    if (open) { open = false; return mark; }
+    return /s[\u2063\u2064]*$/i.test(text.slice(Math.max(0, at - 8), at)) ? '¦' : mark;
+  });
+}
+
+const OPERAND = `(?:\\p{Nd}|(?<![\\p{L}\\p{M}\\p{N}'’])\\p{L})`; // a digit, or a letter on its own as in x − 12
+
 function tokens(text) {
-  const t = text.normalize('NFC')
-    .replace(/¬/g, ' ')
+  const t = markPossessives(text.normalize('NFC').replace(/[¬¦]/g, ' '))
     .replace(/[\u00ad\u200b\u2060\ufeff]/g, '')
     .replace(/[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅐⅛⅜⅝⅞⅑⅒]/g, (c) => ` ${FRACTIONS[c]} `)
     .replace(new RegExp(`[${RAISED_DIGITS}]+`, 'g'), (run) => ` ${[...run].map((c) => RAISED_DIGITS.indexOf(c) % 10).join('')} `)
@@ -65,13 +77,30 @@ function tokens(text) {
     .replace(/\(c\)/gi, '©').replace(/\(r\)/gi, '®').replace(/\(tm\)/gi, '™')
     .replace(new RegExp(`(?<=\\p{Nd}${GAP})[x×](?=${GAP}\\p{Nd})`, 'gu'), ' × ')
     .replace(/[\u2010-\u2015\u2212]/g, '-')
-    .replace(new RegExp(`(?<=\\p{Nd}${GAP})-+(?=${GAP}\\p{Nd})`, 'gu'), '¬')
+    .replace(new RegExp(`(?<=${OPERAND}${GAP})-+(?=${GAP}(?:\\p{Nd}|\\p{L}(?![\\p{L}\\p{M}\\p{N}'’])))`, 'gu'), '¬')
     .replace(new RegExp(`(?<![\\p{L}\\p{N}-][${JOIN}${RAISED}]*)-(?=[${JOIN}${RAISED}]*\\p{Nd})`, 'gu'), '¬');
   return [...t.matchAll(TOKEN)].map((m) => {
-    const raw = m[0].replace(new RegExp(`[${JOIN}${RAISED}]`, 'g'), '').replace('¬', '-');
-    const edge = m[0].includes(JOIN) || t[m.index - 1] === JOIN || t[m.index + m[0].length] === JOIN;
-    return { raw, key: raw.toLowerCase(), edge };
+    const raw = m[0].replace(new RegExp(`[${JOIN}${RAISED}]`, 'g'), '').replace('¬', '-').replace('¦', '’');
+    const joins = []; // where an element starts or ends inside the word, counted in its characters
+    let at = 0;
+    for (const c of m[0]) { if (c === JOIN) joins.push(at); else if (c !== RAISED) at += c.length; }
+    return { raw, key: raw.toLowerCase(), joins };
   });
+}
+
+// The same letters, split or joined only where an element starts or ends: markup, not wording.
+function sameLetters(gone, added) {
+  const letters = (list) => list.map((t) => t.raw).join('').toLowerCase();
+  if (letters(gone) !== letters(added)) return false;
+  const [a, b] = [gone, added].map((list) => {
+    const ends = new Set();
+    const joins = new Set();
+    let at = 0;
+    for (const t of list) { for (const j of t.joins) joins.add(at + j); at += t.raw.length; ends.add(at); }
+    return { ends, joins };
+  });
+  const covered = (x, y) => [...x.ends].every((e) => y.ends.has(e) || y.joins.has(e));
+  return covered(a, b) && covered(b, a);
 }
 
 // The shortest edit script between two token lists (Myers, 1986), as pairs of runs that differ.
@@ -134,17 +163,16 @@ function compareWords(before, after) {
   const words = a.filter((t) => /[\p{L}\p{N}]/u.test(t.raw)).length;
   const diff = differences(a, b);
   if (!diff) return { words, changes: [{ after: '', gone: `${a.length} words and signs`, added: `${b.length} others: these are different texts` }], caseOnly: [] };
-  const join = (list, key, sep = ' ') => list.map((t) => t[key]).join(sep);
+  const join = (list, key) => list.map((t) => t[key]).join(' ');
   const changes = diff.runs
-    // The same letters, split or joined where an element starts or ends: markup, not wording.
-    .filter((r) => !(join(r.gone, 'key', '') === join(r.added, 'key', '') && [...r.gone, ...r.added].some((t) => t.edge)))
+    .filter((r) => !sameLetters(r.gone, r.added))
     .map((r) => ({ after: join(r.before, 'key'), gone: join(r.gone, 'raw'), added: join(r.added, 'raw') }));
   const caseOnly = [...new Set(diff.pairs.filter(([x, y]) => x.raw !== y.raw).map(([x, y]) => `${x.raw} > ${y.raw}`))];
   return { words, changes, caseOnly };
 }
 
 // Runs inside the page: all its text, shown or not, the first family of each typeface in use, and
-// what this script cannot read.
+// what this script cannot read (shadow roots are counted from outside, where closed ones show too).
 function readText([JOIN, RAISED]) {
   const skip = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT']);
   const inline = new Set('A ABBR B BDI BDO BIG CITE CODE DATA DEL DFN EM FONT I INS KBD MARK Q RUBY S SAMP SMALL SPAN STRONG TIME TT U VAR WBR'.split(' '));
@@ -154,10 +182,10 @@ function readText([JOIN, RAISED]) {
   (function walk(el) {
     if (skip.has(el.tagName)) return;
     if (/^I?FRAME$/.test(el.tagName)) { cannot.frames++; return; }
-    if (el.shadowRoot) cannot.shadows++;
     for (const pseudo of ['::before', '::after']) {
-      const { content } = getComputedStyle(el, pseudo);
-      if (/^"/.test(content) && /[\p{L}\p{N}]/u.test(content)) cannot.drawn++;
+      const parts = getComputedStyle(el, pseudo).content.replace(/url\("(?:[^"\\]|\\.)*"\)/g, '').match(/"(?:[^"\\]|\\.)*"|counters?\(|\//g) || [];
+      const alt = parts.indexOf('/'); // what follows a slash is alternative text, not drawn
+      if ((alt < 0 ? parts : parts.slice(0, alt)).some((p) => p.startsWith('counter') || /[\p{L}\p{N}]/u.test(p))) cannot.drawn++;
     }
     const mark = /^SU[BP]$/.test(el.tagName) ? RAISED : inline.has(el.tagName) ? JOIN : '\n';
     out.push(mark);
@@ -177,9 +205,23 @@ function readText([JOIN, RAISED]) {
 
 class UsageError extends Error {}
 
+async function shadowRoots(page) {
+  const cdp = await page.context().newCDPSession(page);
+  const { root } = await cdp.send('DOM.getDocument', { depth: -1, pierce: true });
+  let count = 0;
+  const stack = [root];
+  while (stack.length) {
+    const node = stack.pop();
+    count += (node.shadowRoots || []).filter((r) => r.shadowRootType !== 'user-agent').length;
+    stack.push(...(node.children || []));
+  }
+  await cdp.detach();
+  return count;
+}
+
 async function capture(browser, target, selector) {
   const url = /^[a-z]+:\/\//i.test(target) ? target : pathToFileURL(path.resolve(target)).href;
-  const state = { target, selector, cut: {} };
+  const state = { target, selector, cut: {}, views: {} };
   const pictures = {};
   for (const [width] of WIDTHS) {
     const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 2, reducedMotion: 'reduce' });
@@ -187,10 +229,10 @@ async function capture(browser, target, selector) {
     if (response && response.status() >= 400) throw new UsageError(`${url} answered ${response.status()}: this is an error response, not the page`);
     await page.evaluate(() => document.fonts.ready);
     await revealAll(page);
-    if (width === WIDTHS[0][0]) {
-      Object.assign(state, await page.evaluate(readText, [JOIN, RAISED]));
-      if (!tokens(state.text).length) throw new UsageError(`${target} has no text to compare`);
-    }
+    const view = await page.evaluate(readText, [JOIN, RAISED]);
+    view.cannot.shadows = await shadowRoots(page);
+    if (!tokens(view.text).length) throw new UsageError(`${target} has no text to compare at ${width}px`);
+    state.views[width] = view;
     const box = await page.evaluate((sel) => {
       if (!sel) return { x: 0, y: 0, width: innerWidth, height: document.documentElement.scrollHeight };
       let el;
@@ -249,24 +291,53 @@ ${WIDTHS.map(pair).join('\n')}
 // ---------- the command ----------
 
 function report(before, after) {
-  const r = compareWords(before.text, after.text);
+  // A page can show other words on a phone, so both widths are compared; what differs at both is said once.
+  const [wide, narrow] = WIDTHS.map(([w]) => compareWords(before.views[w].text, after.views[w].text));
+  const say = (c) => `- ${c.after ? `after "${c.after}"` : 'at the start'}, ${[c.gone && `gone: ${c.gone}`, c.added && `new: ${c.added}`].filter(Boolean).join('; ')}`;
+  const changes = wide.changes.map(say);
+  for (const line of narrow.changes.map(say)) if (!changes.includes(line)) changes.push(`${line}, at ${WIDTHS[1][0]}px`);
+  const caseOnly = [...new Set([...wide.caseOnly, ...narrow.caseOnly])];
   const lines = [];
-  if (!r.changes.length) lines.push(`Words: all ${r.words} kept (quotes, dashes and spaces set aside)`);
+  if (!changes.length) lines.push(`Words: all ${wide.words} kept (quotes, dashes and spaces set aside)`);
   else {
-    lines.push(`Words: ${r.changes.length} ${r.changes.length === 1 ? 'place differs' : 'places differ'}`);
-    for (const c of r.changes.slice(0, 20)) {
-      const what = [c.gone && `gone: ${c.gone}`, c.added && `new: ${c.added}`].filter(Boolean).join('; ');
-      lines.push(`- ${c.after ? `after "${c.after}"` : 'at the start'}, ${what}`);
-    }
-    if (r.changes.length > 20) lines.push(`- and ${r.changes.length - 20} more`);
+    lines.push(`Words: ${changes.length} ${changes.length === 1 ? 'place differs' : 'places differ'}`, ...changes.slice(0, 20));
+    if (changes.length > 20) lines.push(`- and ${changes.length - 20} more`);
   }
-  if (r.caseOnly.length) lines.push(`Case only: ${r.caseOnly.slice(0, 20).join(', ')}${r.caseOnly.length > 20 ? ` and ${r.caseOnly.length - 20} more` : ''}`);
-  const [was, now] = [before, after].map((s) => s.typefaces.join(', '));
+  if (caseOnly.length) lines.push(`Case only: ${caseOnly.slice(0, 20).join(', ')}${caseOnly.length > 20 ? ` and ${caseOnly.length - 20} more` : ''}`);
+  const views = [before, after].map((s) => Object.values(s.views));
+  const [was, now] = views.map((list) => [...new Set(list.flatMap((v) => v.typefaces))].sort().join(', '));
   lines.push(was === now ? `Typefaces: the same (${now})` : `Typefaces: changed, before ${was}, after ${now}`);
-  const has = (key) => Math.max(before.cannot[key], after.cannot[key]);
+  const has = (key) => views.flat().some((v) => v.cannot[key] > 0);
   const unread = [has('drawn') && 'text the stylesheet draws (::before, ::after)', has('frames') && 'text in frames', has('shadows') && 'text in shadow roots'].filter(Boolean);
   if (unread.length) lines.push(`Not verified: ${unread.join('; ')}`);
-  return { lines, kept: !r.changes.length };
+  return { lines, kept: !changes.length };
+}
+
+const DRAWN = [...WIDTHS.map(([w]) => `after-${w}.png`), 'before-after.html', 'before-after.png'];
+const OURS = new Set(['.gitignore', 'before.json', ...WIDTHS.map(([w]) => `before-${w}.png`), ...DRAWN, '.DS_Store', 'Thumbs.db']);
+
+// Builds the record beside its folder and moves it into place whole, so an interrupted run leaves
+// the earlier record as it was and two runs cannot mix their files.
+function saveRecord(out, state, pictures, replace) {
+  const draft = `${out}.${process.pid}.new`;
+  const old = `${out}.${process.pid}.old`;
+  try {
+    fs.mkdirSync(draft, { recursive: true });
+    fs.writeFileSync(path.join(draft, '.gitignore'), '*\n');
+    for (const [width] of WIDTHS) fs.writeFileSync(path.join(draft, `before-${width}.png`), pictures[width]);
+    fs.writeFileSync(path.join(draft, 'before.json'), `${JSON.stringify(state, null, 2)}\n`);
+    if (fs.existsSync(out)) {
+      if (replace) fs.renameSync(out, old);
+      else fs.rmdirSync(out); // empty when main() looked; fails if another run has filled it since
+    }
+    try { fs.renameSync(draft, out); } catch (err) {
+      if (fs.existsSync(old)) fs.renameSync(old, out);
+      throw err;
+    }
+    fs.rmSync(old, { recursive: true, force: true });
+  } finally {
+    fs.rmSync(draft, { recursive: true, force: true });
+  }
 }
 
 const USAGE = 'usage: before-after.js before|after <url|file.html> [--selector S] [--out DIR] [--replace]';
@@ -299,23 +370,24 @@ async function main(argv) {
   if (opts.step === 'after' && !recorded) {
     throw new UsageError(`no record in ${opts.out}: run before-after.js before <page> ahead of the first edit (in git, on the version before the changes)`);
   }
-  const before = opts.step === 'after' ? JSON.parse(fs.readFileSync(file('before.json'), 'utf8')) : null;
+  if (opts.step === 'before' && fs.existsSync(out)) {
+    const files = fs.readdirSync(out);
+    if (files.some((f) => !OURS.has(f)) || (files.length && !recorded)) throw new UsageError(`${opts.out} holds other files; name a new folder with --out`);
+  }
+  const record = opts.step === 'after' ? fs.readFileSync(file('before.json'), 'utf8') : null;
+  const before = record && JSON.parse(record);
 
   const browser = await loadPlaywright().chromium.launch();
   try {
     const { state, pictures } = await capture(browser, opts.target, opts.selector || (before && before.selector));
-    // Only a folder made here gets the .gitignore: in the reader's own folder it would hide their files.
-    if (!fs.existsSync(out)) {
-      fs.mkdirSync(out, { recursive: true });
-      fs.writeFileSync(file('.gitignore'), '*\n');
-    }
-    for (const [width] of WIDTHS) fs.writeFileSync(file(`${opts.step}-${width}.png`), pictures[width]);
     if (!before) {
-      for (const stale of [...WIDTHS.map(([w]) => `after-${w}.png`), 'before-after.html', 'before-after.png']) fs.rmSync(file(stale), { force: true });
-      fs.writeFileSync(file('before.json'), `${JSON.stringify(state, null, 2)}\n`);
+      saveRecord(out, state, pictures, opts.replace);
       console.log(`Recorded ${opts.target} in ${opts.out}. Once the changes are made: before-after.js after ${opts.target}`);
       return 0;
     }
+    if (fs.readFileSync(file('before.json'), 'utf8') !== record) throw new UsageError(`the record in ${opts.out} was replaced during this run; run "after" again`);
+    for (const name of DRAWN) fs.rmSync(file(name), { force: true }); // no earlier sheet stays if this run stops
+    for (const [width] of WIDTHS) fs.writeFileSync(file(`after-${width}.png`), pictures[width]);
     const { lines, kept } = report(before, state);
     fs.writeFileSync(file('before-after.html'), sheet(before, state, lines));
     const page = await browser.newPage({ viewport: { width: 1800, height: 1000 } });

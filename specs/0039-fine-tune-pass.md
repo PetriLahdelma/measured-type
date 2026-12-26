@@ -37,10 +37,13 @@ afterwards.
 - **BA1** `before-after.js before <page>` writes the page's words, its
   typefaces and full-page pictures at 1280 and 375px to a folder,
   `.measured-type` unless `--out` names another, with a `.gitignore` that
-  keeps the folder out of commits.
+  keeps the folder out of commits. The folder is the script's own: one that
+  holds other files is refused and left as it was.
 - **BA2** A second `before` refuses to replace a record, because the page may
-  have changed since; `--replace` allows it. `after` without a record exits 2.
-- **BA3** `after <page>` compares the words. Changes of typography alone are
+  have changed since; `--replace` allows it. A record is moved into
+  place whole, so an interrupted run leaves the earlier one. `after` without a
+  record exits 2.
+- **BA3** `after <page>` compares the words at both widths. Changes of typography alone are
   kept words: quotes, dashes, spaces, soft hyphens, an ellipsis, `x` for `×`,
   `1/2` for `½`, `(c)` for `©`, raised digits and a number set apart from its
   unit.
@@ -49,7 +52,7 @@ afterwards.
   decimal point and a lost apostrophe. Words that only changed case are listed
   and do not fail.
 - **BA5** Text the page hides is compared too. Text in frames, in shadow
-  roots or drawn by the stylesheet is named under Not verified when the page
+  roots (open or closed) or drawn by the stylesheet is named under Not verified when the page
   has any. A page with no text is an error, not a match.
 - **BA6** `after` names the typefaces if the first families in use changed.
 - **BA7** `after` writes `before-after.html`, both pictures side by side at

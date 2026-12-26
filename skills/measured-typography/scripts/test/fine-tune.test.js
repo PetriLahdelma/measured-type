@@ -71,6 +71,12 @@ const kept = [
   ['symbols', '(c) 2026 Acme(TM)', '© 2026 Acme™'],
   ['raised digits', '40 m2', '40 m²'],
   ['composed accents', 'cafe\u0301', 'caf\u00e9'],
+  ['a possessive', "the cats' bowls", 'the cats’ bowls'],
+  ['single quotes for double', "the 'cats' and 'dogs' here", 'the “cats” and “dogs” here'],
+  ['a minus between operands', 'x - 12 and n-1', 'x − 12 and n − 1'],
+  ['a closed dash before a number', 'rest--12 minutes', 'rest – 12 minutes'],
+  ['a number split by markup', '1.50 €', '1\u2064.50\u2064 €'],
+  ['spans a stylesheet set apart', '\u2064Fresh\u2064\u2064buns\u2064', 'Fresh buns'],
 ];
 for (const [name, before, after] of kept) {
   test(`BA3 ${name}: only the typography changed, so the words are kept`, () => {
@@ -94,6 +100,10 @@ const changed = [
   ['a lost currency', '29 €', '29'],
   ['a lost percent sign', '5 %', '5'],
   ['swapped words', 'salt and sugar', 'sugar and salt'],
+  ['a lost possessive', "The cats' bowls.", 'The cats bowls.'],
+  ['a lost spaced minus', 'x − 12', 'x 12'],
+  ['a decimal mark in its own element', '1\u2064.\u20645', '1\u2064,\u20645'],
+  ['two words joined beside an element', 'We are now here.', 'We are \u2064nowhere\u2064.'],
 ];
 for (const [name, before, after] of changed) {
   test(`BA4 ${name} is reported`, () => assert.ok(compareWords(before, after).changes.length > 0));
@@ -183,6 +193,52 @@ test('BA5 what cannot be read is named only when the page has it, and a page wit
   const empty = run(dir, ['before', 'page.html']);
   assert.equal(empty.status, 2);
   assert.match(empty.stderr, /no text/);
+});
+
+test('BA5 closed shadow roots and text that starts with a counter are named', () => {
+  const shadow = page(`<p>Seen.</p><x-a></x-a><x-b><template shadowrootmode="closed"><p>declared</p></template></x-b><script>document.querySelector('x-a').attachShadow({ mode: 'closed' }).innerHTML = '<p>shadow</p>';</script>`);
+  assert.match(pair(shadow, shadow).a.stdout, /Not verified: text in shadow roots/);
+  const counter = page('<p>Seen.</p>', 'p { counter-increment: n; } p::before { content: counter(n) ". "; }');
+  assert.match(pair(counter, counter).a.stdout, /Not verified: .*stylesheet/);
+  const bare = page('<p>Seen.</p><input value="x">', 'p::before { content: ""; } p::after { content: url("data:image/gif;base64,R0lGODlhAQABAAAAACw=") / "Alt"; }');
+  assert.doesNotMatch(pair(bare, bare).a.stdout, /Not verified/);
+});
+
+test('BA4 a word lost only at the phone width fails and names the width', () => {
+  const html = (words) => page(`<p>Seen.</p><script>if (innerWidth < 600) document.body.insertAdjacentHTML('beforeend', '<p>${words}</p>');</script>`);
+  const { a } = pair(html('Tap the cardamom.'), html('Tap the.'));
+  assert.equal(a.status, 1, a.stdout + a.stderr);
+  assert.match(a.stdout, /gone: cardamom, at 375px/);
+  const both = pair(page('<p>Rest the dough.</p>'), page('<p>Rest dough.</p>'));
+  assert.match(both.a.stdout, /1 place differs/);
+});
+
+test('BA1 BA2 a folder with other files is refused and left as it was; an empty one is used', () => {
+  const dir = folder();
+  fs.writeFileSync(path.join(dir, 'page.html'), page('<p>Words.</p>'));
+  fs.mkdirSync(path.join(dir, 'mine'));
+  fs.writeFileSync(path.join(dir, 'mine', 'before-after.html'), 'mine');
+  const r = run(dir, ['before', 'page.html', '--out', 'mine']);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /other files/);
+  assert.deepEqual(fs.readdirSync(path.join(dir, 'mine')), ['before-after.html']);
+  assert.equal(fs.readFileSync(path.join(dir, 'mine', 'before-after.html'), 'utf8'), 'mine');
+  fs.mkdirSync(path.join(dir, 'empty'));
+  assert.equal(run(dir, ['before', 'page.html', '--out', 'empty']).status, 0);
+  assert.ok(fs.existsSync(path.join(dir, 'empty', '.gitignore')));
+  fs.writeFileSync(path.join(dir, 'empty', 'notes.txt'), 'mine');
+  assert.equal(run(dir, ['before', 'page.html', '--out', 'empty', '--replace']).status, 2);
+  assert.ok(fs.existsSync(path.join(dir, 'empty', 'notes.txt')));
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['empty', 'mine', 'page.html']);
+});
+
+test('BA2 --replace starts afresh, without the sheet of the earlier record', () => {
+  const html = page('<p>Words.</p>');
+  const { dir } = pair(html, html);
+  assert.ok(fs.existsSync(path.join(dir, '.measured-type', 'before-after.html')));
+  assert.equal(run(dir, ['before', 'page.html', '--replace']).status, 0);
+  assert.deepEqual(fs.readdirSync(path.join(dir, '.measured-type')).sort(), ['.gitignore', 'before-1280.png', 'before-375.png', 'before.json']);
+  assert.deepEqual(fs.readdirSync(dir).sort(), ['.measured-type', 'page.html']);
 });
 
 test('BA6 a changed typeface is named, a new fallback behind the same face is not', () => {
