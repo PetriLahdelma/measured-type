@@ -74,7 +74,7 @@ you.
 |---|---|
 | `skills/measured-typography/SKILL.md` | What the agent reads first: workflows, rules and when to run which tool |
 | `skills/measured-typography/references/` | The rules in depth, with Bringhurst section numbers and sources |
-| `skills/measured-typography/scripts/` | The tools: `lint-css.js`, `page-audit.js`, `measure-line.js`, `estimate-measure.js`, `type-scale.js`, `font-features.py`, `fallback-metrics.py`, `apca.js` |
+| `skills/measured-typography/scripts/` | The tools: `lint-css.js`, `page-audit.js`, `before-after.js`, `measure-line.js`, `estimate-measure.js`, `type-scale.js`, `font-features.py`, `fallback-metrics.py`, `apca.js` |
 | `skills/measured-typography/scripts/test/` | Tests and fixtures, one file per spec |
 | `specs/` | One numbered spec per change, with requirement IDs |
 | `evals/` | Eval cases, graders, analysis scripts and every committed result |

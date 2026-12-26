@@ -6,6 +6,7 @@ settles it.
 
 | You are deciding | Read |
 |---|---|
+| What to change on a page that already works | [Fine-tuning a page that already works](../skills/measured-typography/references/fine-tune.md), then [`before-after.js`](../skills/measured-typography/scripts/before-after.js) for the picture and the words |
 | How wide a column of text should be | [Choose a comfortable measure](../skills/measured-typography/references/rules.md#212-choose-a-comfortable-measure), then [`measure-line.js`](../skills/measured-typography/scripts/measure-line.js) |
 | Leading for a line length | [Choose a basic leading](../skills/measured-typography/references/rules.md#221-choose-a-basic-leading-that-suits-the-typeface-text-and-measure) (the house band), then [`measure-line.js`](../skills/measured-typography/scripts/measure-line.js), which prints it |
 | Leading and the space between blocks | [Vertical space in measured intervals](../skills/measured-typography/references/rules.md#222-add-and-delete-vertical-space-in-measured-intervals) |

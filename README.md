@@ -82,6 +82,9 @@ browser draws, then solves for the width that gives 66.
 3. **Judge the result.** A [taste reference](skills/measured-typography/references/taste.md)
    covers what no rule settles: pairing, hierarchy and restraint.
 
+Fine-tuning ends with [a before and after of your own page](docs/tools.md#what-each-script-does)
+and a check that every word was kept.
+
 There is an audit too, for when you want one: every finding with a measured
 value and the CSS for it. The linter can check a pull request with nothing to
 install:

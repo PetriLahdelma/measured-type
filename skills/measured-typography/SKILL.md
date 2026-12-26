@@ -22,10 +22,7 @@ license: Text CC BY-NC 4.0 (adapts webtypography.net by Richard Rutter); scripts
 
 Bringhurst's working principles in current CSS, with tools that measure what
 can be measured. Each rule carries its Bringhurst number (cite it as `§2.1.2`)
-so the reasoning is traceable. What goes wrong is judgment, not syntax: text
-without a measure, faked small caps, lining figures in prose, letterspaced
-lowercase, justification without hyphenation, margins that ignore the leading
-and physical `left`/`right` everywhere.
+so the reasoning is traceable.
 
 ## 1. Classify the text before styling it
 
@@ -64,8 +61,6 @@ A page usually mixes all three: scope reading-text rules to a prose container
 | 2.1.5 | Little or no space inside initials | `W.B. Yeats` or hair spaces | U+200A |
 | 2.4.8 | No stranded lines at page breaks | print: never a paragraph's last line at the top of a page; screen: avoid one-word last lines (a web convention) | `text-wrap: pretty`; print `widows: 3; orphans: 3` (a house preference; 2 is the CSS default) |
 
-Full reasoning, variants and pitfalls for each rule: `references/rules.md`.
-
 ## 3. Direction and language come first
 
 Write every rule with **logical properties** and treat `lang` and `dir` as
@@ -89,9 +84,18 @@ Details, language tables and code: `references/logical-and-language.md`.
 ## 4. Workflows
 
 Match the work to the question. A single fact (does this font have true small
-caps, what does `66ch` set in this face) gets the one check that answers it
-and a short reply with the number. Run a workflow only when the task is to
-set, scale or review text. Where a tool computes the answer, use it.
+caps) gets the one check that answers it and a short reply with the number.
+Where a tool computes the answer, use it.
+
+### Fine-tuning a page that already works
+
+For "fine-tune", "polish" or "make this nicer to read". Keep the typeface, the
+words and the colours; do not lead with findings.
+
+1. Before any edit: `node scripts/before-after.js before <page>`.
+2. Follow the passes in `references/fine-tune.md`, in order.
+3. `node scripts/before-after.js after <page>` checks that every word was kept
+   and draws the pair. Look at it, then report the changes and why.
 
 ### Setting reading text
 
@@ -192,9 +196,6 @@ growth at 200% on narrower windows from its table.
 Opinions beyond Bringhurst are in `references/taste.md`, each labelled
 standard, measured, convention or preference; a house style overrides the
 last two. Read it before aesthetic choices or a review with a point of view.
-In short: few sizes used with conviction, one or two families with a clear job
-each, generous but disciplined space, real glyphs and no decorative effects
-standing in for hierarchy.
 
 ## References
 
@@ -206,11 +207,13 @@ standing in for hierarchy.
 | `scripts/measure-line.js` | stating, shipping or solving a measure (`--solve`) |
 | `scripts/font-features.py` | before enabling `onum`, `smcp`, `c2sc`, `case`, `tnum` or any `font-feature-settings`; `--metrics` when pairing faces |
 | `references/taste.md` | choosing or pairing faces, display and dark-mode text, a review for quality |
+| `references/fine-tune.md` | making a decent page better |
 | `references/audit.md` | any review: running the tools, severities, verdict, report and the rule catalogue |
 | `references/screen-and-ui.md` | inline code, icons beside labels, heading hierarchy and spacing, kerning, thin weights, light text on dark |
 | `references/product-ui.md` | dashboards, admin tools and data tables: number columns, labels, badges and status text, truncation |
 | `scripts/lint-css.js` | linting source of any kind (`audit.md` lists the formats) or a pull request (`--diff`) |
 | `scripts/page-audit.js` | a rendered page: reflow, measure, contrast, spacing, fonts, zoom; `--lite` without a browser |
+| `scripts/before-after.js` | changing an existing page: pictures of both, the words compared |
 | `scripts/contrast-fix.js` | a contrast failure: the nearest passing colour of the same hue |
 | `scripts/estimate-measure.js` | no browser: characters per line for a face and width, or the width for `--target` |
 | `scripts/apca.js` | weight-sensitive contrast: APCA Lc beside the WCAG ratio (advisory) |
