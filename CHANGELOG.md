@@ -4,6 +4,34 @@ Notable changes to Measured Type. Each release has full notes on the
 [releases page](https://github.com/PetriLahdelma/measured-type/releases), and
 each change has a spec in [`specs/`](specs/).
 
+## 1.11.0 (26 December 2026)
+
+A fine-tune pass for a page that already works, and a before and after of
+your own page with a check that every word was kept.
+
+### Added
+
+- `SKILL.md` opens its workflows with "Fine-tuning a page that already works"
+  (spec 0039). `references/fine-tune.md` gives seven passes in order, says
+  when to leave something alone and what to report. The pass keeps the
+  typeface, the words and the colours.
+- `before-after.js` (spec 0039) records a page before the first edit and
+  compares it afterwards. New quotes, dashes, spaces and fractions count as
+  kept words; a dropped word, a changed digit or a lost minus sign is listed
+  and exits 1. It draws both versions side by side at 1280 and 375px, says if
+  the typefaces changed and names the text it could not read.
+
+### Changed
+
+- `SKILL.md` stays inside its word limit: the opening list of what goes wrong,
+  the short summary of taste, one of two pointers to `rules.md`, the `66ch`
+  example and the line on when to run a workflow are gone. The rules and
+  `references/taste.md` still cover the advice.
+- The README opens with a page before and after fine-tuning (spec 0038), and
+  the evidence and the advice on when to use the skill have pages of their own
+  in `docs/`.
+- `rules.md` says more exactly what WCAG 1.4.8 asks for on line length.
+
 ## 1.10.0 (28 November 2026)
 
 The linter reads styles written in script and values behind tokens, the
