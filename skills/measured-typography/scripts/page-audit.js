@@ -1709,4 +1709,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { audit, gridDrift };
+module.exports = { audit, gridDrift, loadPlaywright, needsInstall, revealAll };
