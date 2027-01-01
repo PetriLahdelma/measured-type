@@ -33,6 +33,17 @@ function target(arg) {
   throw new UsageError(`${arg} is not a file here or a web address`);
 }
 
+// What the report calls the page. Reports get passed on, so a file goes without its folders and an
+// address without its query, which can hold a token, or its sign-in details.
+function source(url) {
+  const u = new URL(url);
+  if (u.protocol === 'file:') {
+    const file = path.posix.basename(u.pathname);
+    try { return decodeURIComponent(file); } catch { return file; } // a stray % in a typed file: address
+  }
+  return `${u.host}${u.pathname.replace(/\/$/, '')}`;
+}
+
 // Playwright's own Chromium first, then a browser the computer already has.
 async function launch(chromium = require('playwright').chromium) {
   for (const options of [{}, { channel: 'chrome' }, { channel: 'msedge' }]) {
@@ -55,7 +66,8 @@ async function pictures(browser, url) {
     await page.goto(url, { waitUntil: 'load' });
     await page.evaluate(() => document.fonts.ready);
     const title = await page.title();
-    out.push({ width, title, data: (await page.screenshot({ type: 'jpeg', quality: 70 })).toString('base64') });
+    const lang = await page.evaluate(() => document.documentElement.lang);
+    out.push({ width, height, title, lang, data: (await page.screenshot({ type: 'jpeg', quality: 70 })).toString('base64') });
     await page.close();
   }
   return out;
@@ -79,7 +91,7 @@ async function main(args) {
     console.log(`Reading ${url}. This takes up to a minute.\n`);
     const report = await audit(url, { browser });
     const shots = await pictures(browser, url);
-    fs.writeFileSync(out, html(report, { name: shots[0].title.trim() || url, pictures: shots }));
+    fs.writeFileSync(out, html(report, { name: shots[0].title.trim() || source(url), lang: shots[0].lang, source: source(url), pictures: shots }));
     console.log(`${summary(report)}\nThe report, with what to change: ${path.resolve(out)}`);
   } finally {
     await browser.close();
@@ -94,4 +106,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { target, launch, checkOut };
+module.exports = { target, source, launch, checkOut };

@@ -160,7 +160,7 @@ check smcp: absent
 The “before” uses template defaults; no model wrote it:
 
 <p>
-<img alt="The same article set twice at a 1280px window. Before, with template defaults: 160 characters per line, a heading that grows 1.00 times at 200% zoom, justified text, hyphen-minus for negative numbers and table figures left to the font. After, set with Measured Type: 65 characters per line, 2.00 times, ragged hyphenated text, U+2212 minus signs and declared tabular lining figures." src="../examples/editorial/before-after.png" width="100%">
+<img alt="The same article set twice at a 1280px window. Before, with template defaults: 160 characters per line, a heading that grows 1.00 times at 200% zoom, justified text, hyphens for negative numbers and table figures left to the font. After, set with Measured Type: 65 characters per line, 2.00 times, ragged hyphenated text, true minus signs and declared tabular lining figures." src="../examples/editorial/before-after.png" width="100%">
 </p>
 
 [`examples/editorial/`](../examples/editorial/) holds both pages and a table

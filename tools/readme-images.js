@@ -7,8 +7,7 @@
  * The recipe and the article are the pages in examples/. The dashboard, in
  * docs/evidence.md, is the untouched eval input beside the output of one
  * committed run with the skill. The pages are screenshots, never redrawn, and
- * every number on the images is read from the skill's own scripts while they
- * run. system-ui and Helvetica are whatever the
+ * every number on the images is measured while they are drawn. system-ui and Helvetica are whatever the
  * machine has, so a redraw on another system changes those letterforms.
  */
 const fs = require('node:fs');
@@ -58,6 +57,28 @@ img { display: block; }
 .shot { border: 1px solid #cfcabf; background: #fff; position: relative; overflow: hidden; }
 `;
 const data = (png) => `data:image/png;base64,${png.toString('base64')}`;
+
+// Where a picture of a page may end: the first place at or below `from` with no line of text within
+// `pad` of it in any of the pages. `pages` holds the [top, bottom] of every line in each page.
+function clearCut(pages, from, pad = 2) {
+  const lines = pages.flat().sort((a, b) => a[0] - b[0]);
+  let y = from;
+  for (const [top, bottom] of lines) if (y > top - pad && y < bottom + pad) y = bottom + pad;
+  return y;
+}
+
+// The lines of the open page, without the space a typeface keeps above and below its letters.
+const textLines = (page) => page.evaluate(() => {
+  const out = [];
+  const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+    if (!n.data.trim()) continue;
+    const r = document.createRange();
+    r.selectNodeContents(n);
+    for (const b of r.getClientRects()) out.push([b.top + scrollY + b.height * 0.1, b.bottom + scrollY - b.height * 0.1]);
+  }
+  return out;
+});
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 async function draw() {
@@ -77,14 +98,15 @@ async function draw() {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 2 });
     const open = async (key) => { await page.goto(pathToFileURL(file(key)).href); await page.evaluate(() => document.fonts.ready); };
     const rects = (selector) => page.$$eval(selector, (els) => els.map((e) => { const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; }));
-    const compose = async (name, width, body, css, height) => {
+    const fine = await browser.newPage({ deviceScaleFactor: 3 }); // for the drawings that phones show
+    const compose = async (name, width, body, css, { height, dir = OUT, clear = false, page: on = page } = {}) => {
       const html = path.join(OUT, `.${name}.html`);
       fs.writeFileSync(html, `<!doctype html><html lang="en"><meta charset="utf-8"><style>${BASE}${css}</style><body>${body}</body></html>`);
       try {
-        await page.setViewportSize({ width, height: height || 400 });
-        await page.goto(pathToFileURL(html).href);
-        await page.evaluate(() => Promise.all([document.fonts.ready, ...[...document.images].map((i) => i.decode())]));
-        await page.screenshot({ path: path.join(OUT, `${name}.png`), fullPage: !height });
+        await on.setViewportSize({ width, height: height || 400 });
+        await on.goto(pathToFileURL(html).href);
+        await on.evaluate(() => Promise.all([document.fonts.ready, ...[...document.images].map((i) => i.decode())]));
+        await on.screenshot({ path: path.join(dir, `${name}.png`), fullPage: !height, omitBackground: clear });
       } finally {
         fs.unlinkSync(html);
         await page.setViewportSize({ width: 1280, height: 900 });
@@ -131,9 +153,19 @@ async function draw() {
       .key { display: flex; justify-content: space-between; font-size: 20px; line-height: 26px; margin-top: 12px; }
       .key b { margin-right: 4px; }`);
 
-    const shot = async (key) => { await open(key); return data(await page.screenshot({ clip: { x: 0, y: 0, width: 1280, height: 800 } })); };
-    const ab = await shot('articleBefore');
-    const aa = await shot('articleAfter');
+    const articles = {};
+    for (const key of ['articleBefore', 'articleAfter']) { await open(key); articles[key] = await textLines(page); }
+    // 12px is more than the space between two lines of a paragraph, so the cut falls between blocks.
+    const shot = async (key, from) => {
+      const height = Math.ceil(clearCut(Object.values(articles), from, 12));
+      await page.setViewportSize({ width: 1280, height });
+      await open(key);
+      const src = data(await page.screenshot());
+      await page.setViewportSize({ width: 1280, height: 900 });
+      return src;
+    };
+    const ab = await shot('articleBefore', 780);
+    const aa = await shot('articleAfter', 780);
     const half = (W - 2 * M - 24) / 2;
     const panel = (src, n, cls) => `<div><div class="shot"><img src="${src}" width="${half - 2}"></div><p class="num ${cls}">${n}</p><p class="unit">characters per line</p></div>`;
     await compose('article-before-after', W, `<div class="two">${panel(ab, lines.before, 'red')}${panel(aa, lines.after, '')}</div>`, `
@@ -141,6 +173,39 @@ async function draw() {
       .two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
       .num { font-size: 84px; line-height: 88px; letter-spacing: -0.02em; margin-top: 14px; }
       .unit { font-size: 24px; line-height: 30px; }`);
+
+    // The same pair with its measurements, for examples/editorial/ and docs/evidence.md.
+    const facts = async (key) => {
+      await open(key);
+      const look = () => page.evaluate(() => {
+        const css = (sel) => getComputedStyle(document.querySelector(sel));
+        return { heading: parseFloat(css('h1').fontSize), align: css('.prose > p:not(.kicker):not(.standfirst)').textAlign, hyphens: css('.prose').hyphens, figures: css('td').fontVariantNumeric, minus: document.querySelector('table').innerText.includes('\u2212') };
+      });
+      const at100 = await look();
+      await page.setViewportSize({ width: 640, height: 450 }); // what a 1280px window is at 200% zoom
+      const at200 = await look();
+      await page.setViewportSize({ width: 1280, height: 900 });
+      return [
+        ['Heading growth at 200% zoom', `${((2 * at200.heading) / at100.heading).toFixed(2)}×`],
+        ['Body text', at100.align === 'justify' ? 'justified' : `ragged${at100.hyphens === 'auto' ? ', hyphenated' : ''}`],
+        ['Negative numbers', at100.minus ? 'true minus sign' : 'hyphen'],
+        ['Figures in the table', /lining-nums tabular-nums/.test(at100.figures) ? 'tabular lining, declared' : 'left to the font'],
+      ];
+    };
+    const tall = [await shot('articleBefore', 980), await shot('articleAfter', 980)];
+    const column = (title, src, rows, cls) => `<div><h2>${title}</h2><div class="shot"><img src="${src}" width="${half - 2}"></div>${rows.map(([what, value]) => `<p class="fact"><span>${what}</span><span class="${cls}">${value}</span></p>`).join('')}</div>`;
+    await compose('before-after', W, `<h1>The same article, before and after the skill.</h1><div class="two">
+      ${column('Before: template defaults', tall[0], [['Characters per line', lines.before], ...await facts('articleBefore')], 'red')}
+      ${column('After: set with Measured Type', tall[1], [['Characters per line', lines.after], ...await facts('articleAfter')], '')}</div>
+      <p class="how">Both pages in a 1280px window in Chromium. Numbers measured with scripts/measure-line.js and computed styles. The files are in examples/editorial/.</p>`, `
+      body { padding: ${M}px; }
+      h1 { font-size: 42px; line-height: 50px; font-weight: 400; letter-spacing: -0.01em; }
+      h2 { font-size: 20px; line-height: 28px; font-weight: 600; margin: 20px 0 10px; }
+      .two { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+      .shot { margin-bottom: 10px; }
+      .fact { display: flex; justify-content: space-between; font-size: 18px; line-height: 24px; padding: 7px 0; border-bottom: 1px solid #cfcabf; }
+      .fact:last-child { border: 0; padding-bottom: 0; }
+      .how { font-size: 16px; line-height: 22px; color: #5f5e58; margin-top: 20px; padding-top: 12px; border-top: 1px solid #cfcabf; text-wrap: balance; }`, { dir: path.join(ROOT, 'examples', 'editorial') });
 
     // The recipe, set twice, in a narrow window so the type is large enough to judge.
     const NARROW = { width: 496, height: 900 };
@@ -170,27 +235,47 @@ async function draw() {
       const clip = { x: r.x - bleed, y: r.y + r.height / 2 - 12, width: r.width + 2 * bleed, height: 25 };
       return `<img src="${await snap(clip)}" width="${clip.width * ZOOM}">`;
     };
-    // The amounts column, cut at the same place on both pages.
-    const amounts = async (key, first) => {
+    // The amounts, from the widest figure to the end of the rules, so both start at the column's edge.
+    const amounts = async (key, first, widest) => {
       await openRecipe(key);
       const r = await phrase(first);
-      const clip = { x: 320, y: r.y + r.height / 2 - 14, width: 152, height: 152 };
+      const x = (await phrase(widest)).x - 1;
+      const clip = { x, y: r.y + r.height / 2 - 14, width: 472 - x, height: 152 };
       return `<img src="${await snap(clip)}" width="${clip.width * ZOOM}">`;
     };
-    const full = {};
-    const top = {};
-    for (const key of ['recipeBefore', 'recipeAfter']) {
-      await openRecipe(key);
-      full[key] = await snap({ x: 0, y: 16, width: 496, height: 840 });
-      top[key] = await snap({ x: 0, y: 28, width: 496, height: 330 });
-    }
-    await compose('recipe-before-after', W, `<div class="two">
-      <div><p>Before</p><div class="shot"><img src="${full.recipeBefore}" width="486"></div></div>
-      <div><p>After</p><div class="shot"><img src="${full.recipeAfter}" width="486"></div></div></div>`, `
-      body { padding: 8px 6px 6px; }
-      .two { display: grid; grid-template-columns: 488px 488px; gap: 12px; }
-      .two p { font-size: 22px; line-height: 40px; padding-left: 24px; }
-      .two div + div p { color: #b33a32; font-style: italic; }`);
+    // The two pages from `y` on, both cut at the first gap past `to` that is clear in both.
+    const KEYS = ['recipeBefore', 'recipeAfter'];
+    const pairAt = async (width, y, to, pad) => {
+      await recipe.setViewportSize({ width, height: 900 });
+      const texts = [];
+      for (const key of KEYS) { await openRecipe(key); texts.push(await textLines(recipe)); }
+      // One height for both unless each has a cut of its own.
+      const cuts = Array.isArray(to) ? to.map((from, i) => clearCut([texts[i]], from, pad)) : [1, 1].map(() => clearCut(texts, to, pad));
+      const out = [];
+      for (const [i, key] of KEYS.entries()) { await openRecipe(key); out.push(await snap({ x: 0, y, width, height: cuts[i] - y })); }
+      await recipe.setViewportSize(NARROW);
+      return out;
+    };
+    const full = await pairAt(496, 24, 850, 12);
+    const top = await pairAt(496, 28, 352, 3);
+    // On a phone each page ends with its first paragraph. The next line is close, so the card adds the margin.
+    const ends = [];
+    await recipe.setViewportSize({ width: 375, height: 900 });
+    for (const key of KEYS) { await openRecipe(key); const e = await phrase('still in use.'); ends.push(e.y + e.height / 2); }
+    const phone = await pairAt(375, 32, ends, 3);
+    // Each page is a card with its name in it, on no ground, so that the pair sits on GitHub's light and dark pages alike.
+    const cards = ([was, is], width) => `<div class="cards"><div class="shot"><p>Before</p><img src="${was}" width="${width}"></div><div class="shot"><p class="red">After</p><img src="${is}" width="${width}"></div></div>`;
+    const CARDS = `
+      body { background: none; }
+      .cards { display: grid; gap: 12px; }
+      .cards .shot { background: #fbf7f0; border-radius: 4px; }
+      .cards p { font-style: italic; border-bottom: 1px solid #e4dacb; }`;
+    await compose('recipe-before-after', W, cards(full, 492), `${CARDS}
+      .cards { grid-template-columns: 494px 494px; }
+      .cards p { font-size: 22px; line-height: 48px; padding-left: 24px; }`, { clear: true });
+    await compose('recipe-before-after-narrow', 375, cards(phone, 373), `${CARDS}
+      .cards .shot { padding-bottom: 18px; }
+      .cards p { font-size: 18px; line-height: 40px; padding-left: 24px; }`, { clear: true, page: fine });
 
     const DETAILS = [
       ['Quotes', ['"pulla", and it\'s'], ['“', 'pulla', '”, and it’s'], 1, 1],
@@ -199,23 +284,41 @@ async function draw() {
     ];
     const rows = [];
     for (const [name, was, is, bleedWas, bleedIs] of DETAILS) rows.push([name, await crop('recipeBefore', was, bleedWas), await crop('recipeAfter', is, bleedIs)]);
-    rows.push(['Figures in a column', await amounts('recipeBefore', '250 ml'), await amounts('recipeAfter', '250')]);
-    await compose('recipe-details', W, rows.map(([name, was, is]) => `<div class="row"><p>${name}</p><div>${was}</div><div>${is}</div></div>`).join(''), `
-      body { padding: 14px 24px; background: #fbf7f0; }
-      .row { display: grid; grid-template-columns: 180px 372px 372px; gap: 14px; align-items: center; padding: 16px 0; border-top: 1px solid #e4dacb; }
-      .row:first-child { border-top: 0; }
-      .row p { font-size: 21px; line-height: 27px; color: #6b5f57; }`);
+    rows.push(['Figures in a column', await amounts('recipeBefore', '250 ml', '1,100 g'), await amounts('recipeAfter', '250', '1,100')]);
+    const SHEET = `
+      body { background: none; }
+      main { background: #fbf7f0; border: 1px solid #cfcabf; border-radius: 4px; }
+      .row { display: grid; align-items: center; border-top: 1px solid #e4dacb; }
+      .row p { color: #6b5f57; }
+      .row.head { border-top: 0; }
+      .row.head p { color: #2a2522; font-style: italic; }
+      .row.head p.red { color: #b33a32; }`;
+    const details = `<main><div class="row head"><p></p><p>Before</p><p class="red">After</p></div>${rows.map(([name, was, is]) => `<div class="row"><p>${name}</p><div>${was}</div><div>${is}</div></div>`).join('')}</main>`;
+    await compose('recipe-details', W, details, `${SHEET}
+      main { padding: 4px 24px 8px; }
+      .row { grid-template-columns: 180px 372px 372px; gap: 14px; padding: 16px 0; }
+      .row.head { padding: 10px 0; }
+      .row p { font-size: 21px; line-height: 27px; }`, { clear: true });
+    await compose('recipe-details-narrow', 375, details, `${SHEET}
+      main { padding: 2px 13px 8px; }
+      .row { grid-template-columns: 167px 167px; gap: 6px 12px; padding: 12px 0; align-items: start; }
+      .row:not(.head) p { grid-column: 1 / -1; }
+      .row.head { padding: 8px 0; }
+      .row.head p:first-child { display: none; }
+      .row p { font-size: 15px; line-height: 20px; }
+      .row img { zoom: ${(167 / (194 * ZOOM)).toFixed(3)}; }`, { clear: true, page: fine });
 
     // The social card: the top of the same pair, large enough for a feed.
     const wordmark = `data:image/svg+xml;base64,${fs.readFileSync(path.join(ROOT, '.github', 'brand', 'wordmark-primary.svg')).toString('base64')}`;
     await compose('social-preview', 1280, `
       <img class="word" src="${wordmark}">
       <h1>The same page, <em class="red">fine-tuned.</em></h1>
-      <div class="two"><div class="shot"><img src="${top.recipeBefore}" width="558"></div><div class="shot"><img src="${top.recipeAfter}" width="558"></div></div>`, `
+      <div class="two"><div class="shot"><img src="${top[0]}" width="558"></div><div class="shot"><img src="${top[1]}" width="558"></div></div>`, `
       body { padding: 36px 64px; height: 640px; }
       .word { height: 52px; }
       h1 { font-size: 76px; line-height: 84px; font-weight: 400; letter-spacing: -0.02em; margin: 14px 0 22px; }
-      .two { display: grid; grid-template-columns: 560px 560px; gap: 32px; }`, 640);
+      .two { display: grid; grid-template-columns: 560px 560px; gap: 32px; }
+      .two .shot { background: #fbf7f0; padding-bottom: 10px; }`, { height: 640 });
   } finally {
     await browser.close();
   }
@@ -224,4 +327,4 @@ async function draw() {
 
 if (require.main === module) draw().catch((e) => { console.error(e.message); process.exit(1); });
 
-module.exports = { PAGES };
+module.exports = { PAGES, clearCut };
