@@ -1,8 +1,9 @@
 # Screen and interface type: checks from Latin and Saltz
 
 Bringhurst says little about screens, inline code, icons beside labels or
-heading hierarchy as a procedure. These ten checks come from two later books,
-paraphrased and turned into measurements. `scripts/page-audit.js` runs all of
+heading hierarchy as a procedure. The first ten checks come from two later
+books, paraphrased and turned into measurements; form fields and text over
+pictures follow with sources of their own. `scripts/page-audit.js` runs all of
 them; `scripts/lint-css.js` also catches kerning switched off in the source.
 
 Sources and how firmly each was read:
@@ -27,6 +28,8 @@ WebKit on macOS on 29 October 2026 (`specs/0002-book-checks.md`).
 - Hierarchy and spacing: heading steps and the space around headings
 - Weight and the screen: a weight floor, and light text on dark
 - Icons beside labels: centring on the capitals
+- Form fields: placeholders, size on a phone and typeface
+- Text over pictures: contrast where the words sit
 
 ## Inline code
 
@@ -119,3 +122,53 @@ beside 18px Georgia. Align the icon's vertical centre to the middle of the cap
 height: for a 1em icon, `vertical-align` of (cap height minus 1em) / 2, about
 -0.154em for Georgia's cap height of 0.69em. Check: `MT-ICON-ALIGN` flags more
 than 1px off either way and prints the value.
+
+## Form fields
+
+**A placeholder is text** (standard, [WCAG
+1.4.3](https://www.w3.org/WAI/WCAG22/Understanding/contrast-minimum.html)). It
+needs 4.5:1 like the rest, and so does what the reader types. Pale grey is the
+usual mistake. Set the colour and the opacity together, because some browsers
+fade placeholders by default. A placeholder disappears when typing starts, so
+it never replaces the label. Check: `MT-CONTRAST`.
+
+**16px or more in fields on phones** (convention). Safari on iPhone zooms the
+page in when a field under 16px takes focus ([reported by Rick
+Strahl](https://weblog.west-wind.com/posts/2023/Apr/17/Preventing-iOS-Textbox-Auto-Zooming-and-ViewPort-Sizing);
+not tested on a phone here). Raise the field. Do not stop it with
+`maximum-scale=1`, which can take zoom away from readers who need it
+(`MT-VIEWPORT-ZOOM`). Check: `MT-FIELD-SIZE`.
+
+**Controls take the page's typeface** (convention). Browsers give fields and
+buttons a face and size of their own, so a form can look pasted in from
+another site. Check: `MT-FIELD-FONT`.
+
+```css
+input, select, textarea, button { font: inherit; }
+::placeholder { color: #666; opacity: 1; }   /* 5.7:1 on white */
+```
+
+Use tabular figures (`font-variant-numeric: tabular-nums`) in fields for card
+numbers, codes and amounts.
+
+## Text over pictures
+
+**Contrast is judged where the words sit** (standard, WCAG 1.4.3; failure
+[F83](https://www.w3.org/WAI/WCAG22/Techniques/failures/F83)). A picture is
+not one colour, and a crop that works at 1280px can put a bright sky behind
+the same words on a phone. In order of preference (preference):
+
+1. Put the words beside or below the picture.
+2. Choose a crop with a calm, even area and keep the words on it at each width.
+3. Lay a flat or graded layer between picture and words, no stronger than it
+   has to be:
+   `background: linear-gradient(rgb(0 0 0 / 45%) 0 0), url(hero.jpg) center / cover`.
+4. Add a soft `text-shadow` for what is left. Alone it makes letters look
+   smudged.
+
+Large, sturdy type survives a busy ground better than small or light type.
+Give the box a `background-color` close to the picture's own, so the words can
+be read before it loads or if it does not. Check: `MT-CONTRAST` measures each
+word against the pixels beside its letters and names the weakest layer that
+works. Moving pictures and letters filled with a picture stay under Not
+verified: look at them yourself.

@@ -106,7 +106,7 @@ Static rules come from `scripts/lint-css.js`; rendered rules from
 | MT-ZOOM-VW | HIGH | `font-size` from `vw`/`vi` with no `rem`/`em` term, or any rendered text that reaches 2× at no zoom level checked (200% and 500% on a 1280px window) | WCAG 1.4.4, §3.1.1 |
 | MT-VIEWPORT-ZOOM | HIGH | `user-scalable=no` or `maximum-scale` below 2 in the viewport meta | WCAG 1.4.4 |
 | MT-ROOT-PX | MEDIUM | `font-size` in `px` on `html` or `:root`: overrides the reader's default (a percentage under 100% is LOW). A convention: zoom still works and no WCAG criterion requires the default size | §3.1.1 |
-| MT-CONTRAST | HIGH | Text contrast under 4.5:1 (3:1 for 24px, or 18.66px bold), translucent grounds laid over what is beneath them; the ground is what is painted under the text at its position, a layer that is not its ancestor included, and the canvas for the page's colour scheme where nothing is | WCAG 1.4.3 |
+| MT-CONTRAST | HIGH | Text contrast under 4.5:1 (3:1 for 24px, or 18.66px bold), translucent grounds laid over what is beneath them; the ground is what is painted under the text at its position, a layer that is not its ancestor included, and the canvas for the page's colour scheme where nothing is. What a field shows (a value, a placeholder) counts as text. Over a picture each word is measured against the pixels beside its letters, at 1280 and 375px | WCAG 1.4.3 (`screen-and-ui.md`) |
 | MT-LINK-COLOUR | HIGH | A link in running text told apart by colour alone (no visible underline, border, background, weight, style, family or raised position) and under 3:1 against the text around it; at 3:1 or more, its hover and focus cue is listed under Not verified | WCAG 1.4.1 (F73, G183) |
 | MT-TEXT-SPACING | HIGH | Text the 1.4.12 spacing override pushes out of its box, measured per axis, or spilling text that meets the next block's text (an axis that scrolls loses nothing; boxes that already clip, such as screen-reader text or a closed panel, are hidden by design) | WCAG 1.4.12 |
 | MT-MEASURE-LONG | MEDIUM | Reading text averages over 75 characters per full line | §2.1.2 (measured) |
@@ -156,11 +156,14 @@ Static rules come from `scripts/lint-css.js`; rendered rules from
 | MT-CAPS-TRACKING | LOW | Capitals under 20px with no positive letter-spacing; `text-transform: uppercase` without `letter-spacing` in the source. Cased letters only (caseless scripts have no capitals), one typed word of five capitals or fewer is an acronym, code is exempt | §2.1.6 (`product-ui.md`) |
 | MT-CAPS-TEXT | MEDIUM | Running text in capitals: more than 60 capital letters rendered, or `text-transform: uppercase` on a paragraph, list item or quotation in the source. The fix is lower case, not tracking | `taste.md` (`product-ui.md`) |
 | MT-UI-SIZE | LOW | Interface text under 12px (house floor; 0.01px rounding allowed) | house (`product-ui.md`) |
+| MT-FIELD-SIZE | LOW | A text field or `select` under 16px at 375px: Safari on iPhone zooms the page in when it takes focus | reported behaviour (`screen-and-ui.md`) |
+| MT-FIELD-FONT | LOW | A form control left in the browser's own typeface while the text around it is in another | convention (`screen-and-ui.md`) |
+| MT-NOTE-LEADING | LOW | Raised or lowered figures that make a block of running text at least 1px taller | measured (`rules.md`, Notes) |
 | MT-BASELINE-DRIFT | MEDIUM | With `--baseline <unit>` only (a length or a custom property, checked at 1280, 768 and 375px, in `--baseline-scope` if given): a text block's first or last baseline more than 1px (`--baseline-tolerance`) off the grid, origin found from the page | §2.2.2, strict baseline grid |
 
 Anything a check cannot compute is listed under **Not verified**, never passed
 in silence: colours it cannot read, opacity that fades text and ground
-together, container units and fluid sizes with units the linter cannot evaluate
+together, pictures that move or that fill the letters, container units and fluid sizes with units the linter cannot evaluate
 (`lh`, `cap`), text in shadow roots and iframes, stylesheets behind `@import`
 the page cannot read, indented Sass, interpolated parts of class expressions and
 stylesheets lite mode cannot open. Disabled controls are exempt from
