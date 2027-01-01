@@ -31,7 +31,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { loadPlaywright, needsInstall, revealAll } = require('./page-audit.js');
+const { loadPlaywright, needsInstall, revealAll, launchBrowser } = require('./page-audit.js');
 
 const WIDTHS = [[1280, 'Desktop'], [375, 'Phone']];
 const MAX_HEIGHT = 4000; // CSS px. Chromium cannot draw a picture much over 16,000 device px tall.
@@ -391,7 +391,7 @@ async function main(argv) {
   const record = opts.step === 'after' ? fs.readFileSync(file('before.json'), 'utf8') : null;
   const before = record && JSON.parse(record);
 
-  const browser = await loadPlaywright().chromium.launch();
+  const browser = await launchBrowser(loadPlaywright().chromium);
   try {
     const { state, pictures } = await capture(browser, opts.target, opts.selector || (before && before.selector));
     if (!before) {

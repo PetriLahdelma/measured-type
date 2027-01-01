@@ -103,7 +103,7 @@ test('CL5 without Playwright\'s Chromium the command uses Chrome or Edge, and sa
   const tried = [];
   const only = (channel) => ({ launch: async (o) => { tried.push(o.channel); if (o.channel !== channel) throw new Error('missing'); return 'browser'; } });
   assert.equal(await launch(only('chrome')), 'browser');
-  assert.deepEqual(tried, [undefined, 'chrome']);
+  assert.deepEqual([...new Set(tried)], [undefined, 'chrome']); // each is tried in its sandbox first, except by the root account
   await assert.rejects(launch(only('none')), /install Chrome/);
 });
 

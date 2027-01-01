@@ -1,0 +1,117 @@
+// Spec 0050: pages that are right and that the rendered audit used to report, and two findings that named the wrong thing.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { chromium } = require('playwright');
+const { audit, launchBrowser } = require('../page-audit.js');
+
+let browser;
+test.before(async () => { browser = await chromium.launch(); });
+test.after(async () => { await browser.close(); });
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-audit-alarms-'));
+test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+const LONG = 'A paragraph that is long enough to count as running text, because it holds well over one hundred characters in its two short sentences.';
+let n = 0;
+async function report(body, css = '', lang = 'en') {
+  const file = path.join(tmp, `p${n++}.html`);
+  fs.writeFileSync(file, `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><title>t</title><meta name="viewport" content="width=device-width, initial-scale=1"><style>body { margin: 1.5rem; font: 1.125rem/1.5 serif; color: #222; background: #fff } p { max-width: 30em } ${css}</style></head><body>${body}</body></html>`);
+  return audit(file, { browser });
+}
+const of = (r, rule) => r.findings.filter((f) => f.rule === rule);
+const clean = (r, ...rules) => assert.deepEqual(r.findings.filter((f) => rules.includes(f.rule)), []);
+
+test('PA1 words moved out of an icon by text-indent are hidden, and words in a box that clips them are not', async () => {
+  const icon = 'display: inline-block; width: 1rem; height: 1rem; overflow: hidden; background: #222;';
+  const r = await report(`<h1>Icons</h1><p>${LONG}</p><i class="a">Search this site</i> <i class="b">Close the menu</i> <i class="c">Open the menu</i>`,
+    `.a { ${icon} text-indent: calc(100% + 10rem); white-space: nowrap } .b { ${icon} text-indent: -9999px } .c { ${icon} text-indent: -3rem; white-space: nowrap }`);
+  clean(r, 'MT-TEXT-SPACING', 'MT-TRUNCATE', 'MT-CONTRAST');
+  const cut = await report(`<h1>Cut</h1><p>${LONG}</p><div class="a">Search this site now</div>`, '.a { width: 10rem; height: 1.5em; overflow: hidden; text-indent: 2rem; white-space: nowrap }');
+  assert.equal(of(cut, 'MT-TEXT-SPACING').length, 1, JSON.stringify(cut.findings));
+});
+
+test('PA2 a permalink or a smaller word on the last line is not a line of its own', async () => {
+  clean(await report(`<h2 style="width:20em">A heading of <small style="font-size:.5em;vertical-align:super">five</small> words <a href="#x" style="font-size:.6em">¶</a></h2><p>${LONG}</p>`), 'MT-HEADING-RUNT');
+  assert.equal(of(await report(`<h2>A heading with one word<br>alone <a href="#x">¶</a></h2><p>${LONG}</p>`), 'MT-HEADING-RUNT').length, 1);
+});
+
+test('PA3 the space above a heading is measured to what the reader sees', async () => {
+  const css = 'h2, h3 { margin: 3rem 0 1rem } p { margin: 0 }';
+  clean(await report(`<p>${LONG}</p><a id="s"></a><h2>One</h2><p>${LONG}</p><h2>Two</h2><h3 style="margin-top:0">Right under it</h3><p>${LONG}</p>`, css), 'MT-HEADING-SPACE');
+  clean(await report(`<p>${LONG}</p><div style="display:flex"><span>12</span><h2 style="margin:0">Beside</h2></div><p>${LONG}</p>`, css), 'MT-HEADING-SPACE');
+  assert.equal(of(await report(`<p>${LONG}</p><a id="s"></a><h2 style="margin:1rem 0">One</h2><p>${LONG}</p>`, css), 'MT-HEADING-SPACE').length, 1);
+});
+
+test('PA4 a picture stacked over its label is not an icon out of line', async () => {
+  const svg = (style) => `<svg width="16" height="16" style="${style}"><rect width="16" height="16"/></svg>`;
+  clean(await report(`<h1>Tabs</h1><div style="text-align:center">${svg('display:block;margin:auto')}<span>Home</span></div><p>${LONG}</p>`), 'MT-ICON-ALIGN');
+  assert.equal(of(await report(`<h1>Tabs</h1><div>${svg('vertical-align:-10px')} <span>Home</span></div><p>${LONG}</p>`), 'MT-ICON-ALIGN').length, 1);
+});
+
+test('PA5 an icon font in a stylesheet may hide its text while it loads', async () => {
+  const face = (name) => `@font-face { font-family: "${name}"; src: url(none.woff2); font-display: block }`;
+  const r = await report(`<p>${LONG}</p>`, face('Font Awesome 6 Free') + face('Body Text'));
+  assert.deepEqual(of(r, 'MT-FONT-DISPLAY').map((f) => f.location.includes('Body Text')), [true], JSON.stringify(r.findings));
+});
+
+test('PA6 a system typeface this machine lacks is not verified; a web font nobody loads is a finding', async () => {
+  const r = await report(`<p style="font-family:Seravek, sans-serif">${LONG}</p>`);
+  if (!of(r, 'MT-FONT-FALLBACK').length && !/Seravek/.test(r.notVerified.join(' '))) return; // a Mac has it
+  clean(r, 'MT-FONT-FALLBACK', 'MT-CONFUSABLE');
+  assert.match(r.notVerified.join(' | '), /how the page looks in Seravek: this machine does not have it/);
+  assert.equal(of(await report(`<p style="font-family:'Nobody Sans', sans-serif">${LONG}</p>`), 'MT-FONT-FALLBACK').length, 1);
+  assert.equal(of(await report(`<p style="font-family:Seravek, sans-serif">${LONG}</p>`, '@font-face { font-family: Seravek; src: url(none.woff2); font-display: swap }'), 'MT-FONT-FALLBACK').length, 1);
+});
+
+test('PA7 entries of a table of contents are not running text', async () => {
+  const entries = Array.from({ length: 9 }, (_, i) => `<li><a href="#a${i}">An entry of section ${i}</a></li>`).join('');
+  const toc = `<ul style="font-size:14px;width:12em"><li><a href="#a">A chapter</a><ul>${entries}</ul></li><li><a href="#b">${LONG}</a></li></ul>`;
+  clean(await report(`<h1>Contents</h1>${toc}<p>${LONG}</p>`), 'MT-SIZE-FLOOR', 'MT-MEASURE-SHORT');
+  clean(await report(`<h1>Contents</h1><nav><ul style="font-size:14px;width:12em"><li>${LONG}</li></ul></nav><p>${LONG}</p>`), 'MT-SIZE-FLOOR', 'MT-MEASURE-SHORT');
+  const r = await report(`<h1>List</h1><ul style="font-size:14px;width:12em"><li>${LONG} <a href="#a">More</a></li></ul><p>${LONG}</p>`);
+  assert.ok(of(r, 'MT-SIZE-FLOOR').length && of(r, 'MT-MEASURE-SHORT').length, JSON.stringify(r.findings));
+});
+
+test('PA9 justified Arabic needs no hyphens, and justified Latin does', async () => {
+  const arabic = 'هذه فقرة طويلة بما يكفي لتعد نصا جاريا لأنها تحتوي على أكثر من مئة حرف في جملتين قصيرتين، وهي تكفي لقياس السطور في هذه الصفحة التجريبية.';
+  clean(await report(`<div dir="rtl"><h1>عنوان</h1><p style="text-align:justify">${arabic}</p></div>`, '', 'ar'), 'MT-JUSTIFY');
+  assert.equal(of(await report(`<p style="text-align:justify">${LONG}</p>`), 'MT-JUSTIFY').length, 1);
+});
+
+test('PA10 an identifier in capitals is not a label', async () => {
+  const r = await report(`<h1>Variables</h1><dl><dt>GIT_TRACE</dt><dd>${LONG}</dd><dt>SETTINGS</dt><dd>${LONG}</dd></dl>`, 'dd { max-width: 30em }');
+  assert.equal(of(r, 'MT-CAPS-TRACKING').length, 1, JSON.stringify(r.findings));
+  clean(await report(`<h1>Variables</h1><dl><dt>GIT_TRACE</dt><dd>${LONG}</dd></dl>`, 'dd { max-width: 30em }'), 'MT-CAPS-TRACKING');
+});
+
+test('PA11 a page that is too wide because of a word names the element that holds the word', async () => {
+  const r = await report(`<h1>Address</h1><p>${LONG}</p><p class="address">https://example.com/${'averylongaddress'.repeat(5)}</p>`);
+  const wide = of(r, 'MT-REFLOW');
+  assert.ok(wide.length, JSON.stringify(r.findings));
+  for (const f of wide) { assert.match(f.location, /p\.address/); assert.match(f.fix, /overflow-wrap/); }
+});
+
+test('PA12 a synthesized bold names the face that drew it', async () => {
+  const r = await report(`<h1 style="font-family:'Nobody Sans', monospace">A heading</h1><p>${LONG}</p>`);
+  for (const f of of(r, 'MT-BOLD-SYNTH')) assert.doesNotMatch(f.measured, /Nobody Sans/);
+});
+
+test('PA13 ranges in the report have an en dash, and one value is no range', async () => {
+  const r = await report(`<p style="max-width:none;width:70rem">${LONG} ${LONG} ${LONG}</p>`);
+  assert.match(of(r, 'MT-MEASURE-LONG')[0].measured, /\((range \d+–\d+|every line \d+)\)/);
+});
+
+test('LA6 the rendered audit reports a spaced hyphen for a dash', async () => {
+  const r = await report(`<p>It was late - very late - when he <b>came</b>. ${LONG}</p>`);
+  assert.match(of(r, 'MT-PUNCT')[0].measured, /a spaced hyphen for a dash: .*\(2 in 1 block\)/);
+});
+
+test('PA14 the browser starts in its sandbox, and without one only where the system refuses it', async () => {
+  const fake = (refuses) => { const asked = []; return { asked, launch: async (o) => { asked.push(o.chromiumSandbox === true); if (refuses && o.chromiumSandbox) throw new Error('no sandbox'); return 'browser'; } }; };
+  for (const [refuses, root, asked] of [[false, false, [true]], [true, false, [true, false]], [false, true, [false]]]) {
+    const c = fake(refuses);
+    assert.equal(await launchBrowser(c, {}, root), 'browser');
+    assert.deepEqual(c.asked, asked);
+  }
+});

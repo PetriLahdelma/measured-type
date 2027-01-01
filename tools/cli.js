@@ -13,7 +13,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { audit } = require('../skills/measured-typography/scripts/page-audit.js');
+const { audit, launchBrowser } = require('../skills/measured-typography/scripts/page-audit.js');
 const { HEAD, html, summary } = require('./report.js');
 
 const USAGE = 'usage: measured-type <address or file.html> [--out measured-type-report.html] [--patience seconds]';
@@ -47,7 +47,7 @@ function source(url) {
 // Playwright's own Chromium first, then a browser the computer already has.
 async function launch(chromium = require('playwright').chromium) {
   for (const options of [{}, { channel: 'chrome' }, { channel: 'msedge' }]) {
-    try { return await chromium.launch(options); } catch { /* not installed: try the next */ }
+    try { return await launchBrowser(chromium, options); } catch { /* not installed: try the next */ }
   }
   throw new UsageError('no browser to open the page in: install Chrome, or run npx playwright install chromium');
 }

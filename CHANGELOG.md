@@ -93,6 +93,20 @@ each change has a spec in [`specs/`](specs/).
   `.copyright` for reading text, `ISO-8859-1` for a range, `680x0` for a
   product or the line height of a note marker for a fault, and lets an icon
   font hide its text while it loads.
+- The page audit no longer reports an icon whose words are moved out of sight
+  by `text-indent` (this blocked the page), a ¶ link as a line of a heading, the
+  empty anchor above a heading, a picture stacked over its label, an icon font
+  that hides its text while it loads, a table of contents as running text,
+  justified Arabic or `GIT_TRACE` (spec 0050).
+- A system typeface that the auditing machine lacks, such as Times New Roman on
+  Linux, is listed under Not verified instead of `MT-FONT-FALLBACK` (spec 0050).
+- `MT-REFLOW` names the element whose word runs out of the page instead of
+  “page”, `MT-BOLD-SYNTH` names the typeface that was drawn and ranges in the
+  report have an en dash (spec 0050).
+- The browser that opens a page runs in its sandbox where the system allows one
+  (spec 0050).
+- Three old result files in `evals/` no longer hold a path from the machine that
+  ran them. Their numbers are as they were.
 - `lint-css.js --diff` works when git is set to colour its output always or to
   use an outside diff tool. Both dropped every finding, so the verdict was
   Approve (spec 0049). A ref that starts with a hyphen is refused.

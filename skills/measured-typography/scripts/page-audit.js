@@ -42,11 +42,16 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { measureLines, leadingFloor } = require('./measure-line.js');
-const { toMarkdown, lint, verdictOf, textFindings, isLanguageTag, languageTagFix, blocksZoom } = require('./lint-css.js');
+const { toMarkdown, lint, verdictOf, textFindings, isLanguageTag, languageTagFix, blocksZoom, ICON_FONT } = require('./lint-css.js');
 const { apcaLc } = require('./apca.js');
 const { nearestPassing } = require('./contrast-fix.js');
 
 const ORDER = { HIGH: 0, MEDIUM: 1, LOW: 2 };
+// Spec 0050 PA6: typefaces that come with an operating system or an office suite. A page that names one
+// without loading it is right; the machine that runs the audit may not have it.
+const SYSTEM_FACE = /^(arial|arial (narrow|black|nova)|helvetica|helvetica neue|times|times new roman|georgia|verdana|tahoma|trebuchet ms|courier|courier new|segoe ui|segoe ui variable( text| display)?|calibri|cambria|candara|consolas|constantia|corbel|aptos|palatino|palatino linotype|book antiqua|garamond|gill sans|gill sans mt|optima|futura|avenir|avenir next|baskerville|didot|bodoni mt|hoefler text|charter|bitstream charter|iowan old style|athelas|seravek|menlo|monaco|sf pro|sf pro text|sf pro display|sf mono|san francisco|new york|lucida (grande|sans|sans unicode|console)|geneva|impact|comic sans ms|century gothic|franklin gothic medium|rockwell|sitka( text)?|bahnschrift|pingfang (sc|tc|hk)|hiragino .+|microsoft (yahei|jhenghei)|meiryo|yu (gothic|mincho)|ms p?(gothic|mincho)|simsun|simhei|malgun gothic|apple sd gothic neo|nimbus (sans|roman).*|dejavu .+|liberation .+|cantarell)$/i;
+// Two numbers as a range, or the one number when they are the same.
+const span = (lo, hi) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
 const GENERIC = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-serif|ui-sans-serif|ui-monospace|ui-rounded|emoji|math|fangsong|-apple-system|blinkmacsystemfont)$/i;
 
 // ---------- in-page helpers (serialized into the page) ----------
@@ -84,8 +89,19 @@ function pageHelpers() {
         if (window.__mt.clippedAway(s)) return false;
         const r = p.getBoundingClientRect();
         if (r.width <= 1 && r.height <= 1 && /hidden|clip/.test(s.overflow)) return false;
+        if (window.__mt.indentedAway(s, r.width)) return false;
       }
       return true;
+    },
+    // Spec 0050 PA1: text-indent that pushes the words out of a box that hides them, so that only the box's
+    // picture shows. A percentage is read against the box; the words start past its edge or far to its left.
+    indentedAway(s, width) {
+      if (s.textIndent === '0px') return false;
+      let indent = 0;
+      for (const m of s.textIndent.matchAll(/([+-]?)\s*(\d*\.?\d+)(px|%)/g)) indent += (m[1] === '-' ? -1 : 1) * (m[3] === '%' ? (m[2] / 100) * width : Number(m[2]));
+      if (indent <= -999) return true;
+      if (!/hidden|clip/.test(s.overflowX)) return false;
+      return indent < 0 ? -indent >= width : indent >= width - 1 && /nowrap|pre$/.test(s.whiteSpace);
     },
     // clip-path: inset(50%) or more, or a clip: rect() of zero area, leaves nothing of the box on screen
     // (the screen-reader-only patterns, spec 0024 V1).
@@ -112,10 +128,32 @@ function pageHelpers() {
         || [...ancestors(el)].some((a) => /cookie|consent|gdpr/i.test(`${a.id} ${typeof a.className === 'string' ? a.className : ''}`));
       function* ancestors(n) { for (let p = n; p && p !== document.body; p = p.parentElement) yield p; }
     },
+    // Spec 0050 PA7: what a block says itself, without the lists, tables and code inside it, and how much
+    // of that is links. An entry in a table of contents is a label, however many entries hang below it.
+    ownText(el) {
+      let all = 0;
+      let linked = 0;
+      const walk = (node, inLink) => {
+        for (const n of node.childNodes) {
+          if (n.nodeType === 3) {
+            const length = n.textContent.replace(/\s+/g, ' ').length;
+            all += length;
+            if (inLink) linked += length;
+          } else if (n.nodeType === 1 && !/^(UL|OL|DL|TABLE|PRE|SCRIPT|STYLE|TEMPLATE)$/.test(n.tagName)) walk(n, inLink || n.tagName === 'A');
+        }
+      };
+      walk(el, false);
+      return { all, linked };
+    },
+    running(el) {
+      if (el.closest('nav, [role=navigation], [role=menu], [role=menubar], [role=doc-toc]')) return false;
+      const { all, linked } = window.__mt.ownText(el);
+      return all >= 100 && !(el.tagName === 'LI' && linked > 0.8 * all);
+    },
     reading() {
       return [...document.querySelectorAll('p, li, dd, figcaption, blockquote')]
         .filter((el) => !(el.tagName === 'BLOCKQUOTE' && el.querySelector('p')))
-        .filter((el) => window.__mt.visible(el) && el.textContent.trim().length >= 100);
+        .filter((el) => el.textContent.trim().length >= 100 && window.__mt.visible(el) && window.__mt.running(el));
     },
     // Any colour the browser computes (oklch, lab, color()) as rgba(), via a 1x1 canvas; null if unreadable.
     rgba(str) {
@@ -145,6 +183,8 @@ function pageHelpers() {
       return letters ? (el.textContent.match(re) || []).length / letters : 0;
     },
     cjk(el) { return window.__mt.share(el, /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu) > 0.5; },
+    // Spec 0050 PA9: Arabic script is justified by stretching words, never by hyphens.
+    arabic(el) { return window.__mt.share(el, /\p{Script=Arabic}/gu) > 0.5; },
     latin(el) { return window.__mt.share(el, /\p{Script=Latin}/gu) > 0.5; },
     // Text colours and their grounds for the contrast check. Disabled controls are exempt (WCAG 1.4.3).
     // Opacity below the first painted ground fades the text alone; opacity at or above it fades the
@@ -685,12 +725,18 @@ function bookChecks() {
 
   // G8 space above a section heading against the space below it; an h1 often
   // sits under a kicker that belongs to it, so it is left out
+  // Spec 0050 PA3: an empty element, such as an anchor target, is no neighbour; neither is one that stands
+  // beside the heading. Under another heading the space belongs to the pair.
+  const shows = (e) => mt.visible(e) && !/absolute|fixed/.test(getComputedStyle(e).position)
+    && (e.textContent.trim() || e.matches('img, svg, hr, video, canvas, picture, iframe, table, input, object') || e.querySelector('img, svg, video, canvas, iframe, input, object'));
+  const near = (e, step) => { let n = e[step]; while (n && !shows(n)) n = n[step]; return n; };
   for (const h of headings.filter((x) => x.tagName !== 'H1')) {
-    const prev = h.previousElementSibling;
-    const next = h.nextElementSibling;
-    if (!prev || !next || !mt.visible(prev) || !mt.visible(next)) continue;
+    const prev = near(h, 'previousElementSibling');
+    const next = near(h, 'nextElementSibling');
+    if (!prev || !next || /^(H[1-6]|HGROUP)$/.test(prev.tagName)) continue;
     const r = h.getBoundingClientRect();
     const above = r.top - prev.getBoundingClientRect().bottom;
+    if (above < -1) continue;
     const below = next.getBoundingClientRect().top - r.bottom;
     if (below > 0 && above < 2 * below - 0.5 && once(`space|${mt.path(h)}`)) out.space.push({ path: mt.path(h), above, below, size: parseFloat(getComputedStyle(h).fontSize) });
   }
@@ -709,6 +755,11 @@ function bookChecks() {
     const size = parseFloat(pcs.fontSize);
     const r = icon.getBoundingClientRect();
     if (r.height > 2 * size) continue;
+    // Spec 0050 PA4: an icon above or below its label is stacked, not set on its line.
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const line = range.getClientRects()[0];
+    if (!line || r.bottom <= line.top + 1 || r.top >= line.bottom - 1) continue;
     // Wrap the label so the probe sits on its baseline even when the parent is a flex or grid row,
     // where a bare probe would become a flex item of its own.
     const wrap = document.createElement('span');
@@ -798,7 +849,8 @@ function productChecks() {
     const mostlyCased = cased.length >= 2 && cased.length >= letters.length / 2;
     const typedCaps = mostlyCased && cased === cased.toUpperCase();
     const transformed = cs.textTransform === 'uppercase' && mostlyCased;
-    const code = el.closest('code, kbd, samp, pre, tt');
+    // Spec 0050 PA10: GIT_TRACE is an identifier, in a code element or not.
+    const code = el.closest('code, kbd, samp, pre, tt') || (typedCaps && /^\S*\p{Lu}_\p{Lu}\S*$/u.test(own));
     // One word of five or fewer capitals, typed that way, is an acronym (DACH, USB-C), not a label.
     const acronym = typedCaps && cs.textTransform !== 'uppercase' && cased.length <= 5 && !/\s/.test(own);
     const tracking = cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing);
@@ -1146,8 +1198,33 @@ async function language(page, add, notVerified) {
 
 // S1, S2: a sample of each bold or italic combination drawn at 48px with synthesis allowed and with it
 // off. A real face draws the same ink both times; a synthesized one does not.
-async function synthesized(page, add) {
+async function drawnFace(page, c) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await page.evaluate((c) => {
+      const d = document.createElement('div');
+      d.id = 'mt-face';
+      if (c.lang) d.lang = c.lang;
+      d.textContent = c.sample;
+      Object.assign(d.style, { position: 'fixed', fontFamily: c.family, fontWeight: String(c.weight), fontStyle: c.style, fontStretch: c.stretch });
+      document.body.append(d);
+    }, c);
+    await cdp.send('DOM.enable');
+    await cdp.send('CSS.enable');
+    const { root } = await cdp.send('DOM.getDocument', { depth: 1 });
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#mt-face' });
+    const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+    return fonts.sort((a, b) => b.glyphCount - a.glyphCount)[0]?.familyName || null;
+  } catch { return null; } finally {
+    await page.evaluate(() => document.getElementById('mt-face')?.remove());
+    await cdp.detach();
+  }
+}
+
+async function synthesized(page, add, standIns) {
   for (const c of await page.evaluate(styleCombos)) {
+    // Spec 0050 PA6: a stand-in's missing bold says nothing about the page.
+    if (standIns.has(c.family.split(',')[0].trim().replace(/^["']|["']$/g, ''))) continue;
     const ink = async (off) => {
       await page.evaluate(({ c, off }) => {
         const d = document.createElement('div');
@@ -1164,7 +1241,9 @@ async function synthesized(page, add) {
       return png;
     };
     if ((await ink(false)).equals(await ink(true))) continue;
-    const family = c.family.split(',')[0].trim().replace(/^["']|["']$/g, '');
+    // Spec 0050 PA12: the face that draws the sample, which is not the first of the stack when that one is
+    // missing or has no such letters.
+    const family = (await drawnFace(page, c)) || c.family.split(',')[0].trim().replace(/^["']|["']$/g, '');
     if (c.axis === 'weight') add('MT-BOLD-SYNTH', 'MEDIUM', listed(c.paths), `weight ${c.weight} in ${family} is synthesized: no face of that weight is loaded, so the browser thickens a lighter one`, 'load the bold face (a variable file with font-weight: 100 900 in its @font-face covers every weight), then font-synthesis-weight: none');
     else add('MT-ITALIC-SYNTH', 'MEDIUM', listed(c.paths), `${c.style} in ${family} is synthesized: no italic face is loaded, so the browser slants the roman`, c.cjk ? 'no italic: CJK has none; use weight or emphasis marks (text-emphasis) instead' : 'load the italic face, then font-synthesis-style: none (a slanted roman is not an italic)');
   }
@@ -1467,6 +1546,15 @@ function loadPlaywright() {
   return require('playwright');
 }
 
+// Spec 0050 PA14: a page from the web runs inside Chromium's sandbox, which Playwright leaves off. Where the
+// system refuses one (a container, or the root account), the browser starts as it did before.
+async function launchBrowser(chromium, options = {}, root = process.getuid?.() === 0) {
+  if (!root) {
+    try { return await chromium.launch({ ...options, chromiumSandbox: true }); } catch { /* refused, or no such browser */ }
+  }
+  return chromium.launch(options);
+}
+
 // Source checks only: the page's <style> blocks and the local stylesheets it links.
 function liteAudit(target) {
   if (/^[a-z]+:\/\//i.test(target) && !/^file:/i.test(target)) {
@@ -1591,7 +1679,7 @@ async function audit(target, opts = {}) {
   let left = false; // a page went to another address after it had settled
   const url = /^[a-z]+:\/\//i.test(target) ? target : pathToFileURL(path.resolve(target)).href;
   const own = !opts.browser;
-  const browser = opts.browser || (await loadPlaywright().chromium.launch());
+  const browser = opts.browser || (await launchBrowser(loadPlaywright().chromium));
   const findings = [];
   const notVerified = new Set(['Safari and Firefox rendering (Chromium only)', 'contrast of text while it is hovered, focused or pressed']);
   const add = (rule, severity, location, measured, fix) => findings.push({ rule, severity, location, measured, fix });
@@ -1717,7 +1805,7 @@ async function audit(target, opts = {}) {
         const m = measureLines(`[data-mt-r="${i}"]`);
         return {
           i, path: mt.path(el), avg: m.avgCharsPerLine, min: m.minCharsPerLine, max: m.maxCharsPerLine, lines: m.fullLines, leading: m.leading, chrome: mt.chrome(el),
-          size: parseFloat(cs.fontSize), align: cs.textAlign, hyphens: cs.hyphens, family: cs.fontFamily, cjk: mt.cjk(el),
+          size: parseFloat(cs.fontSize), align: cs.textAlign, hyphens: cs.hyphens, family: cs.fontFamily, cjk: mt.cjk(el), arabic: mt.arabic(el),
           lang: (el.closest('[lang]')?.getAttribute('lang') || '').trim(),
         };
       });
@@ -1727,18 +1815,27 @@ async function audit(target, opts = {}) {
       const runts = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter(mt.visible).map((h) => {
         const range = document.createRange();
         const walker = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
-        const tops = [];
+        // Spec 0050 PA2: words whose boxes overlap by half their height share a line, whatever their sizes.
+        // A mark with no letter or figure, such as a ¶ link, is no word, and neither is one nobody sees.
+        const lines = [];
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
           if (n.parentElement.closest('rt, rp')) continue; // ruby annotations sit above the line, not on one
-          for (const m of n.textContent.matchAll(/\S+/g)) {
+          if (n.parentElement !== h && !mt.visible(n.parentElement)) continue;
+          for (const m of n.textContent.matchAll(/\S*[\p{L}\p{N}]\S*/gu)) {
             range.setStart(n, m.index);
             range.setEnd(n, m.index + m[0].length);
             const r = range.getClientRects()[0];
-            if (r) tops.push(Math.round(r.top));
+            if (!r) continue;
+            const line = lines[lines.length - 1];
+            const shared = line ? Math.min(line.bottom, r.bottom) - Math.max(line.top, r.top) : 0;
+            if (line && shared >= Math.min(r.height, line.bottom - line.top) / 2) {
+              line.words++;
+              line.top = Math.min(line.top, r.top);
+              line.bottom = Math.max(line.bottom, r.bottom);
+            } else lines.push({ top: r.top, bottom: r.bottom, words: 1 });
           }
         }
-        const lines = [...new Set(tops)];
-        const last = tops.filter((t) => t === lines[lines.length - 1]).length;
+        const last = lines[lines.length - 1]?.words || 0;
         return { path: mt.path(h), lines: lines.length, lastWords: last };
       });
       const fontTargets = [...mt.reading(), ...document.querySelectorAll('h1, h2, h3')].filter(mt.visible).slice(0, 24).map((el, i) => {
@@ -1747,7 +1844,8 @@ async function audit(target, opts = {}) {
         const firstName = family.split(',')[0].trim().replace(/^["']|["']$/g, '');
         // A web font may load under a name its file does not carry; document.fonts knows it loaded.
         const loaded = [...document.fonts].some((f) => f.family.replace(/^["']|["']$/g, '') === firstName && f.status === 'loaded');
-        return { i, path: mt.path(el), family, loaded, latin: mt.latin(el) };
+        const declared = [...document.fonts].some((f) => f.family.replace(/^["']|["']$/g, '').toLowerCase() === firstName.toLowerCase());
+        return { i, path: mt.path(el), family, loaded, declared, latin: mt.latin(el) };
       });
       return { reading, colors, sizes, runts, fontTargets };
     });
@@ -1777,7 +1875,7 @@ async function audit(target, opts = {}) {
         const lo = Math.min(...measured.map((r) => r.min));
         const hi = Math.max(...measured.map((r) => r.max));
         const cjk = rs[0].cjk;
-        if (avg > (cjk ? 40 : 75)) add('MT-MEASURE-LONG', 'MEDIUM', `${p} at 1280px`, `${avg.toFixed(1)} characters per line (range ${lo}-${hi})${cjk ? ', CJK (WCAG 1.4.8 caps it at 40)' : ''}`, cjk ? 'max-inline-size: 35ic' : 'max-inline-size in em: measure-line.js --solve 66 finds it in the browser (estimate-measure.js --target 66 without one)');
+        if (avg > (cjk ? 40 : 75)) add('MT-MEASURE-LONG', 'MEDIUM', `${p} at 1280px`, `${avg.toFixed(1)} characters per line (${lo === hi ? 'every line' : 'range'} ${span(lo, hi)})${cjk ? ', CJK (WCAG 1.4.8 caps it at 40)' : ''}`, cjk ? 'max-inline-size: 35ic' : 'max-inline-size in em: measure-line.js --solve 66 finds it in the browser (estimate-measure.js --target 66 without one)');
         // Spec 0031 Y3: leading under the house floor for the measured line length. CJK text is set
         // to other conventions; the source lint keeps its flat 1.3 floor, as it cannot see the length.
         const floor = leadingFloor(avg);
@@ -1795,8 +1893,8 @@ async function audit(target, opts = {}) {
       if (r0.size < 16 - 0.01) add('MT-SIZE-FLOOR', 'MEDIUM', `${p}`, `${r0.size}px reading text`, `font-size: 1rem or more`);
       // CJK is set solid to the full measure and needs no hyphens. hyphens: auto without a lang has no
       // dictionary, so the browser hyphenates nothing.
-      if (r0.align === 'justify' && !r0.cjk && r0.hyphens !== 'auto') add('MT-JUSTIFY', 'MEDIUM', `${p}`, 'justified, hyphens: ' + r0.hyphens, 'text-align: start, or hyphens: auto with limits');
-      else if (r0.align === 'justify' && !r0.cjk && !r0.lang) add('MT-JUSTIFY', 'MEDIUM', `${p}`, 'justified, hyphens: auto with no lang (no dictionary, so nothing is hyphenated)', 'lang on the html element or the block, or text-align: start');
+      if (r0.align === 'justify' && !r0.cjk && !r0.arabic && r0.hyphens !== 'auto') add('MT-JUSTIFY', 'MEDIUM', `${p}`, 'justified, hyphens: ' + r0.hyphens, 'text-align: start, or hyphens: auto with limits');
+      else if (r0.align === 'justify' && !r0.cjk && !r0.arabic && !r0.lang) add('MT-JUSTIFY', 'MEDIUM', `${p}`, 'justified, hyphens: auto with no lang (no dictionary, so nothing is hyphenated)', 'lang on the html element or the block, or text-align: start');
     }
 
     const invisible = new Set();
@@ -1879,6 +1977,7 @@ async function audit(target, opts = {}) {
     await cdp.send('CSS.enable');
     const { root } = await cdp.send('DOM.getDocument', { depth: 1 }); // the whole tree of a long page takes seconds to send
     const seen = new Set();
+    const standIns = new Set(); // spec 0050 PA6
     for (const t of desk.fontTargets) {
       const first = t.family.split(',')[0].trim().replace(/^["']|["']$/g, '');
       if (GENERIC.test(first)) continue;
@@ -1894,6 +1993,11 @@ async function audit(target, opts = {}) {
       const ok = named(first) || (t.loaded && fonts.some((f) => f.isCustomFont)) || inStack;
       if (!ok && !seen.has(first)) {
         seen.add(first);
+        if (!t.declared && SYSTEM_FACE.test(first)) {
+          standIns.add(first);
+          notVerified.add(`how the page looks in ${first}: this machine does not have it, so its text was measured in ${fonts.map((f) => f.familyName).join(', ')}`);
+          continue;
+        }
         add('MT-FONT-FALLBACK', 'MEDIUM', t.path, `declared "${first}", rendered ${fonts.map((f) => f.familyName).join(', ')}`, 'check the @font-face src and that the file covers these glyphs');
       }
     }
@@ -1928,7 +2032,7 @@ async function audit(target, opts = {}) {
     for (const x of book.xfloor) add('MT-SIZE-FLOOR', 'MEDIUM', x.path, `${x.size}px reading text, x-height ${x.xh.toFixed(1)}px (ratio ${x.ratio.toFixed(2)}; house floor 7px)`, `font-size: ${+(8 / x.ratio / 16).toFixed(3)}rem (an 8px x-height), or font-size-adjust: ex-height 0.5`);
     for (const c of book.boxes) add('MT-CODE-BOX', 'LOW', c.path, `inline code boxes overlap by ${c.overlap.toFixed(1)}px across lines`, 'raise the line-height, or trim the vertical padding of inline code');
     for (const k of book.kern) add('MT-KERN-OFF', 'LOW', k.path, `kerning pairs set ${k.diff.toFixed(1)}% wider than with kerning on`, 'font-kerning: normal and no "kern" 0 in font-feature-settings');
-    for (const c of book.confusable) add('MT-CONFUSABLE', 'LOW', c.path, `I and l overlap ${c.il.toFixed(2)} (l and 1: ${c.l1.toFixed(2)}) in ${c.family}`, 'a reading face that distinguishes I, l and 1 (a serif, or a humanist sans with a tailed l)');
+    for (const c of book.confusable) if (!standIns.has(c.family)) add('MT-CONFUSABLE', 'LOW', c.path, `I and l overlap ${c.il.toFixed(2)} (l and 1: ${c.l1.toFixed(2)}) in ${c.family}`, 'a reading face that distinguishes I, l and 1 (a serif, or a humanist sans with a tailed l)');
     for (const h of book.order) add('MT-HEADING-ORDER', 'MEDIUM', h.path, `${h.tag} ${h.size}px, weight ${h.weight}; ${h.upTag} above it ${h.upSize}px, weight ${h.upWeight}`, `make the ${h.tag} smaller or lighter than the ${h.upTag}`);
     for (const p of book.pair) add('MT-PAIR-XHEIGHT', 'LOW', p.path, `${p.headFamily} ${p.head.toFixed(3)}em against ${p.bodyFamily} ${p.body.toFixed(3)}em (${(p.diff * 100).toFixed(0)}% apart; match within 5% or contrast by 15%)`, 'pick a heading face whose x-height matches the text face closely or differs clearly');
     for (const s of book.space) add('MT-HEADING-SPACE', 'LOW', s.path, `${Math.round(s.above)}px above, ${Math.round(s.below)}px below`, `at least twice as much space above as below, for example margin-block: ${(2 * s.below / s.size).toFixed(2)}em ${(s.below / s.size).toFixed(2)}em`);
@@ -1999,12 +2103,13 @@ async function audit(target, opts = {}) {
       }
     };
     noteBreaks(1280, await page.evaluate(numberBreaks));
-    await synthesized(page, add);
+    await synthesized(page, add, standIns);
     for (const o of await page.evaluate(opticalSizing)) {
       add('MT-OPSZ-OFF', 'LOW', o.path, `font-optical-sizing: none on ${o.family} at ${o.size}px, a face with an opsz axis: every size gets one optical size`, 'font-optical-sizing: auto (the initial value), so the opsz axis follows the size');
     }
     const rules = await page.evaluate(fontFaceRules);
     for (const f of rules.faces) {
+      if (ICON_FONT.test(f.family)) continue; // spec 0048 LA4
       if (!f.display) add('MT-FONT-DISPLAY', 'LOW', `@font-face "${f.family}" (${f.where})`, '@font-face without font-display', 'font-display: swap (or optional)');
       else if (/^(block|auto)$/.test(f.display)) add('MT-FONT-DISPLAY', 'LOW', `@font-face "${f.family}" (${f.where})`, `font-display: ${f.display} hides the text for up to 3 seconds while the font loads`, 'font-display: swap (or optional)');
     }
@@ -2156,7 +2261,13 @@ async function audit(target, opts = {}) {
           return { hidden: true, vw, past, culprits: cut.slice(0, 3).map((c) => window.__mt.path(c.el)) };
         }
         const wide = [...document.body.querySelectorAll('*')].filter((el) => el.getBoundingClientRect().right > vw + 1 && !(el.parentElement && el.parentElement !== document.body && el.parentElement.getBoundingClientRect().right > vw + 1));
-        return { sw, vw, culprits: wide.slice(0, 3).map((el) => window.__mt.path(el)) };
+        // Spec 0050 PA11: when every box fits, the words run out of one, such as a long address.
+        const runs = wide.length ? wide : window.__mt.textElements().filter((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getBoundingClientRect().right > vw + 1;
+        }).filter((el, i, all) => !all.some((other) => other !== el && el.contains(other)));
+        return { sw, vw, words: !wide.length && runs.length > 0, culprits: runs.slice(0, 3).map((el) => window.__mt.path(el)) };
       });
       noteBreaks(width, await p.evaluate(numberBreaks));
       if (width === 375) {
@@ -2169,15 +2280,15 @@ async function audit(target, opts = {}) {
         await pictures(p, narrow, ' at 375px');
       }
       if (r && r.hidden) add('MT-REFLOW', 'HIGH', `${r.culprits.join(', ')} at ${label}`, `text runs ${r.past}px past the ${r.vw}px viewport; hidden overflow keeps the page from scrolling, so it is cut off`, 'max-inline-size instead of fixed widths; let wide content scroll inside its own container');
-      else if (r) add('MT-REFLOW', 'HIGH', `${r.culprits.join(', ') || 'page'} at ${label}`, `page is ${r.sw}px wide in a ${r.vw}px viewport`, 'max-inline-size instead of fixed widths; let tables scroll inside a wrapper');
+      else if (r) add('MT-REFLOW', 'HIGH', `${r.culprits.join(', ') || 'page'} at ${label}`, `page is ${r.sw}px wide in a ${r.vw}px viewport`, r.words ? 'overflow-wrap: break-word, so that a long word or address breaks' : 'max-inline-size instead of fixed widths; let tables scroll inside a wrapper');
       await p.close();
     }
     const tablet = await open(768);
     const short = await tablet.evaluate(() => window.__mt.reading().map((el, i) => {
       el.setAttribute('data-mt-s', i);
       const m = measureLines(`[data-mt-s="${i}"]`);
-      return { path: window.__mt.path(el), avg: m.avgCharsPerLine, cjk: window.__mt.cjk(el) };
-    }).filter((r) => r.avg && r.avg < (r.cjk ? 20 : 40)));
+      return { path: window.__mt.path(el), avg: m.avgCharsPerLine, cjk: window.__mt.cjk(el), lists: Boolean(el.querySelector('ul, ol, dl, table, pre')) };
+    }).filter((r) => r.avg && !r.lists && r.avg < (r.cjk ? 20 : 40)));
     for (const s of short) add('MT-MEASURE-SHORT', 'LOW', `${s.path} at 768px`, `${s.avg} characters per line`, 'widen the column or reduce the size');
     noteBreaks(768, await tablet.evaluate(numberBreaks));
     await tablet.close();
@@ -2289,4 +2400,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { audit, pageHelpers, gridDrift, loadPlaywright, needsInstall, revealAll };
+module.exports = { audit, pageHelpers, gridDrift, loadPlaywright, needsInstall, revealAll, launchBrowser };
