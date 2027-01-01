@@ -21,7 +21,8 @@
  * x-height and boxes, kerning, I and l, heading order and spacing, family
  * budget, x-height pairing, weight floor, dark hairlines, icon alignment) and
  * in references/product-ui.md (tabular figures and alignment in number
- * columns, tracked capitals, truncated text, interface text size). With
+ * columns, tracked capitals, truncated text, interface text size), form fields,
+ * text over pictures and note markers (spec 0042). With
  * --baseline <px|rem|--custom-property>, also baseline drift from a strict
  * grid at 1280, 768 and 375px (spec 0020).
  *
@@ -149,8 +150,11 @@ function pageHelpers() {
       const probe = document.createElement('style');
       probe.textContent = '* { pointer-events: auto !important; }';
       document.head.appendChild(probe);
-      const samples = mt.textElements().filter((el) => !el.closest(':disabled, [aria-disabled="true"]')).map((el) => {
-        const cs = getComputedStyle(el);
+      // Spec 0042 FF1: what a field shows is not a text node, so it is added to the text elements.
+      const shown = [...mt.textElements().map((el) => ({ el })), ...mt.fieldText()];
+      document.querySelectorAll('[data-mt-pic]').forEach((el) => el.removeAttribute('data-mt-pic'));
+      const samples = shown.filter(({ el }) => !el.closest(':disabled, [aria-disabled="true"]')).map(({ el, placeholder }, i) => {
+        const cs = getComputedStyle(el, placeholder ? '::placeholder' : null);
         const grounds = [];
         let image = false;
         let fade = 1;
@@ -190,7 +194,8 @@ function pageHelpers() {
               if (/, 1\)$/.test(layer.bg)) { covered = true; break; }
             }
             if (covered) break;
-            if (st.backgroundImage !== 'none') { image = true; break; }
+            // Spec 0042 PC5: an img, video, canvas or drawing behind the text is a picture as well.
+            if (st.backgroundImage !== 'none' || mt.picture(s, el)) { image = true; break; }
             const bg = mt.rgba(st.backgroundColor);
             if (!bg || /, 0\)$/.test(bg)) continue;
             const own = s.contains(el) ? 1 : parseFloat(st.opacity);
@@ -199,13 +204,43 @@ function pageHelpers() {
           }
           if (!grounds.length || !/, 1\)$/.test(grounds[grounds.length - 1])) grounds.push(mt.canvas());
         }
+        if (placeholder) fade *= parseFloat(cs.opacity);
+        // Spec 0042 PC6: with background-clip: text the picture is the letters, not their ground.
+        let filled = false;
+        for (let p = el; image && p && !filled; p = p.parentElement) filled = /text/.test(getComputedStyle(p).webkitBackgroundClip || '');
+        const video = image && !!stack && stack.some((s) => s.tagName === 'VIDEO');
+        if (image && !filled) el.setAttribute('data-mt-pic', i);
         const fg = mt.rgba(cs.color);
         const color = fg && fg.replace(/, ([\d.]+)\)$/, (m, a) => `, ${+(parseFloat(a) * fade).toFixed(3)})`);
-        return { path: mt.path(el), color, rawColor: cs.color, faded: fade < 1 ? +fade.toFixed(2) : null, grounds, image, fadedGround, hidden: fade === 0, size: parseFloat(cs.fontSize), weight: parseInt(cs.fontWeight, 10) };
+        return { i, filled, video, path: mt.path(el) + (placeholder ? '::placeholder' : ''), color, rawColor: cs.color, faded: fade < 1 ? +fade.toFixed(2) : null, grounds, image, fadedGround, hidden: fade === 0, size: parseFloat(cs.fontSize), weight: parseInt(cs.fontWeight, 10) };
       });
       probe.remove();
       window.scrollTo(0, startY);
       return samples;
+    },
+    // Spec 0042 FF1, FF2: fields that show text of their own: a typed value, a chosen option, a button's
+    // label or a placeholder. A placeholder that is blank or transparent shows nothing.
+    fieldText() {
+      const mt = window.__mt;
+      const out = [];
+      for (const el of document.querySelectorAll('input, select, textarea')) {
+        if (/^(hidden|checkbox|radio|range|color|file|image)$/.test(el.type) || !mt.visible(el)) continue;
+        if (el.value && el.value.trim()) {
+          // A textarea whose text is in the markup is a text element already.
+          if (!(el.tagName === 'TEXTAREA' && mt.directText(el))) out.push({ el });
+        } else if (el.tagName === 'SELECT') {
+          if (el.selectedOptions[0] && el.selectedOptions[0].text.trim()) out.push({ el });
+        } else if (el.placeholder && el.placeholder.trim()) {
+          const ps = getComputedStyle(el, '::placeholder');
+          const c = mt.rgba(ps.color);
+          if (parseFloat(ps.opacity) > 0 && !(c && /, 0\)$/.test(c))) out.push({ el, placeholder: true });
+        }
+      }
+      return out;
+    },
+    picture(s, el) {
+      if (s.contains(el) || el.ownerSVGElement) return false;
+      return /^(IMG|VIDEO|CANVAS|OBJECT|EMBED|IFRAME)$/.test(s.tagName) || s.tagName.toLowerCase() === 'svg' || !!s.ownerSVGElement;
     },
     // Spec 0025 R3: the colour the browser paints under an unpainted page for the colour scheme in
     // force (white, or rgb(18, 18, 18) for a dark scheme in Chromium): the Canvas system colour,
@@ -985,6 +1020,233 @@ async function fontSwap(open, loaded, add) {
   add('MT-FONT-SWAP', 'MEDIUM', top.path, `the fallback sets the text ${moves.map((m) => `${how(m)} at ${m.width}px`).join(' and ')} than the web fonts, so text in the first screen moves up to ${Math.round(top.move)}px when they arrive`, 'a metric-matched fallback: scripts/fallback-metrics.py prints its @font-face (size-adjust and the ascent, descent and line-gap overrides); or font-display: optional');
 }
 
+// ---------- spec 0042: text over pictures, form fields, note markers ----------
+
+// The words of each marked text element that are wholly in the window and not covered, in window
+// coordinates, after scrolling the next unmeasured element into view. A field has one box.
+function pictureWords(done) {
+  const left = [...document.querySelectorAll('[data-mt-pic]')].filter((el) => !done.includes(el.getAttribute('data-mt-pic')));
+  if (!left.length) return null;
+  left[0].scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+  const probe = document.createElement('style');
+  probe.textContent = '* { pointer-events: auto !important; }';
+  document.head.appendChild(probe);
+  const out = [];
+  for (const el of left) {
+    const words = [];
+    let whole = true;
+    const note = (r, text) => {
+      if (r.width < 1 || r.height < 1) return;
+      if (r.left < 0 || r.top < 0 || r.right > innerWidth || r.bottom > innerHeight) { whole = false; return; }
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      if (hit && (hit === el || el.contains(hit))) words.push({ text, x: r.left, y: r.top, w: r.width, h: r.height });
+    };
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(el.tagName)) note(el.getBoundingClientRect(), (el.value || el.placeholder || '').trim().split(/\s+/)[0]);
+    else {
+      const range = document.createRange();
+      for (const t of el.childNodes) {
+        if (t.nodeType !== 3) continue;
+        for (const m of t.textContent.matchAll(/\S+/g)) {
+          range.setStart(t, m.index);
+          range.setEnd(t, m.index + m[0].length);
+          for (const r of range.getClientRects()) note(r, m[0]);
+        }
+      }
+    }
+    // The element this window was scrolled for is measured as far as it fits; the others wait for theirs.
+    if (whole || el === left[0]) out.push({ i: el.getAttribute('data-mt-pic'), words });
+  }
+  probe.remove();
+  return out;
+}
+
+// Runs in a blank page. Two pictures of the text in black and in white give the pixels its letters
+// cover whatever the ground; two without the letters give the ground, and show whether it moves.
+// For each word: the colours within 2px of its letters, as the median of their contrast.
+async function wordContrast({ shots, items }) {
+  const read = async (b64) => {
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const cv = new OffscreenCanvas(bmp.width, bmp.height);
+    const g = cv.getContext('2d', { willReadFrequently: true });
+    g.drawImage(bmp, 0, 0);
+    return g.getImageData(0, 0, bmp.width, bmp.height);
+  };
+  const [black, white, ground, again] = await Promise.all(shots.map(read));
+  const W = ground.width;
+  const lum = (r, g, b) => {
+    const f = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  };
+  return items.map(({ i, words, text, video }) => {
+    let moved = video;
+    const seen = [];
+    for (const w of words) {
+      const [x0, y0] = [Math.max(0, Math.floor(w.x) - 2), Math.max(0, Math.floor(w.y) - 2)];
+      const [x1, y1] = [Math.min(W, Math.ceil(w.x + w.w) + 2), Math.min(ground.height, Math.ceil(w.y + w.h) + 2)];
+      const [cw, ch] = [x1 - x0, y1 - y0];
+      const ink = new Uint8Array(cw * ch);
+      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+        const k = ((y + y0) * W + x + x0) * 4;
+        ink[y * cw + x] = Math.min(255, Math.abs(white.data[k + 1] - black.data[k + 1]));
+        // All four pictures agree wherever there is no letter, unless the ground moves.
+        const apart = (p) => Math.abs(ground.data[k] - p.data[k]) + Math.abs(ground.data[k + 1] - p.data[k + 1]) + Math.abs(ground.data[k + 2] - p.data[k + 2]) > 24;
+        if (apart(again) || (ink[y * cw + x] <= 8 && apart(black))) moved = true;
+      }
+      const near = [];
+      for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) {
+        if (ink[y * cw + x] > 8) continue;
+        let beside = false;
+        for (let dy = -2; dy <= 2 && !beside; dy++) for (let dx = -2; dx <= 2 && !beside; dx++) {
+          const [nx, ny] = [x + dx, y + dy];
+          if (nx >= 0 && ny >= 0 && nx < cw && ny < ch && ink[ny * cw + nx] > 64) beside = true;
+        }
+        if (!beside) continue;
+        const k = ((y + y0) * W + x + x0) * 4;
+        const bg = [ground.data[k], ground.data[k + 1], ground.data[k + 2]];
+        const fg = bg.map((c, j) => text[j] * text[3] + c * (1 - text[3]));
+        const [a, b] = [lum(...fg), lum(...bg)];
+        near.push({ ratio: (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), bg });
+      }
+      if (near.length < 10) continue;
+      near.sort((a, b) => a.ratio - b.ratio);
+      seen.push({ text: w.text, ...near[Math.floor(near.length / 2)] });
+    }
+    return { i, moved, seen };
+  });
+}
+
+// Paths that share a value, as one row each.
+const byValue = (pairs) => {
+  const m = new Map();
+  for (const [p, v] of pairs) m.set(v, [...(m.get(v) || []), p]);
+  return m;
+};
+
+const PICTURE_WINDOWS = 12;
+// PC1 to PC8: contrast of the samples that sit on a picture, measured from the page as drawn.
+async function pictureContrast(page, samples, notVerified) {
+  const on = new Map(samples.filter((c) => c.image && !c.hidden).map((c) => [String(c.i), c]));
+  for (const c of on.values()) {
+    if (c.filled) { notVerified.add('contrast of letters filled with a gradient or picture (background-clip: text)'); on.delete(String(c.i)); }
+  }
+  const out = [];
+  if (!on.size) return out;
+  const style = (fill) => page.evaluate((f) => {
+    let el = document.getElementById('mt-pic');
+    if (!f) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement('style'); el.id = 'mt-pic'; document.head.appendChild(el); }
+    el.textContent = `*, *::placeholder { -webkit-text-fill-color: ${f} !important; text-decoration-color: transparent !important; caret-color: transparent !important; transition: none !important; }`;
+  }, fill);
+  const shot = async () => (await page.screenshot({ scale: 'css' })).toString('base64');
+  const startY = await page.evaluate(() => scrollY);
+  const reader = await page.context().browser().newPage();
+  const done = new Set();
+  try {
+    for (let n = 0; n < PICTURE_WINDOWS; n++) {
+      const items = await page.evaluate(pictureWords, [...done]);
+      if (!items) break;
+      for (const it of items) done.add(it.i);
+      const wanted = [];
+      for (const it of items) {
+        const c = on.get(it.i);
+        const text = c && c.color && parseColor(c.color);
+        if (text && it.words.length) wanted.push({ ...it, video: c.video, text: [text.r, text.g, text.b, text.a] });
+        else if (c) notVerified.add('contrast over background images the audit could not see whole');
+      }
+      if (!wanted.length) continue;
+      const shots = [];
+      for (const fill of ['#000', '#fff', 'transparent']) { await style(fill); shots.push(await shot()); }
+      await page.waitForTimeout(60);
+      shots.push(await shot());
+      await style(null);
+      for (const m of await reader.evaluate(wordContrast, { shots, items: wanted })) {
+        const c = on.get(m.i);
+        if (m.moved) { notVerified.add('contrast over pictures that move'); continue; }
+        if (!m.seen.length) { notVerified.add('contrast over background images the audit could not see whole'); continue; }
+        const need = c.size >= 24 || (c.size >= 18.66 && c.weight >= 700) ? 3 : 4.5;
+        const failed = m.seen.filter((w) => w.ratio < need).sort((a, b) => a.ratio - b.ratio);
+        if (failed.length) out.push({ c, need, failed, total: m.seen.length });
+      }
+    }
+  } finally {
+    await reader.close();
+  }
+  const left = [...on.keys()].filter((i) => !done.has(i)).length;
+  if (left) notVerified.add(`contrast of ${left} more text element${left === 1 ? '' : 's'} over background images (the audit stops after ${PICTURE_WINDOWS} windows of them)`);
+  await page.evaluate((y) => { scrollTo(0, y); document.querySelectorAll('[data-mt-pic]').forEach((el) => el.removeAttribute('data-mt-pic')); }, startY);
+  return out;
+}
+
+// The weakest layer between the picture and the text, in steps of 5%, with which every failing word passes.
+function pictureFix({ c, need, failed }) {
+  const text = parseColor(c.color);
+  const dark = luminance(text) > 0.18 ? 0 : 255;
+  for (let a = 5; a <= 95; a += 5) {
+    const passes = failed.every(({ bg }) => {
+      const ground = over({ r: dark, g: dark, b: dark, a: a / 100 }, { r: bg[0], g: bg[1], b: bg[2], a: 1 });
+      return contrast(over(text, ground), ground) >= need + 0.05;
+    });
+    if (passes) {
+      const layer = `rgb(${dark} ${dark} ${dark} / ${a}%)`;
+      return `a ${dark ? 'light' : 'dark'} layer between picture and text: linear-gradient(${layer} 0 0) above the image in background, or a calmer crop`;
+    }
+  }
+  return 'a solid ground behind the text, or another text colour: no layer over this picture is enough';
+}
+const pictureMeasured = ({ c, need, failed, total }) => `${failed[0].ratio.toFixed(2)}:1 at "${failed[0].text}" (${c.rawColor} on about rgb(${failed[0].bg.join(', ')}) in the picture, needs ${need}:1); ${failed.length} of ${total} word${total === 1 ? '' : 's'} under it`;
+
+// FF3 at 375px: fields a phone zooms into. FF4 at 1280px: controls still in the browser's own typeface.
+function fieldStyles() {
+  const mt = window.__mt;
+  const fields = [...document.querySelectorAll('input, select, textarea, button')]
+    .filter((el) => !/^(hidden|checkbox|radio|range|color|file|image)$/.test(el.type) && mt.visible(el));
+  const first = (f) => f.split(',')[0].trim().replace(/^["']|["']$/g, '');
+  const own = new Map();
+  const browserFace = (tag) => {
+    if (!own.has(tag)) {
+      const probe = document.createElement(tag);
+      probe.style.cssText = 'all: revert !important; position: absolute !important; visibility: hidden !important';
+      document.body.append(probe);
+      own.set(tag, getComputedStyle(probe).fontFamily);
+      probe.remove();
+    }
+    return own.get(tag);
+  };
+  const small = new Map();
+  const left = new Map();
+  for (const el of fields) {
+    const cs = getComputedStyle(el);
+    const p = mt.path(el);
+    const size = parseFloat(cs.fontSize);
+    if (size < 16 - 0.01 && el.tagName !== 'BUTTON' && !/^(submit|reset|button)$/.test(el.type)) small.set(p, size);
+    const around = getComputedStyle(el.parentElement).fontFamily;
+    // A button that holds only an icon shows no typeface.
+    const shows = el.tagName !== 'BUTTON' || el.textContent.trim();
+    if (shows && cs.fontFamily === browserFace(el.tagName) && first(around) !== first(cs.fontFamily)) left.set(p, { face: first(cs.fontFamily), around: first(around) });
+  }
+  return { small: [...small], left: [...left] };
+}
+
+// NM1: how much taller a block is because its raised or lowered figures have a line height of their own.
+function noteLeading() {
+  const mt = window.__mt;
+  const out = new Map();
+  for (const block of mt.reading()) {
+    const marks = [...block.querySelectorAll('sup, sub')].filter(mt.visible);
+    if (!marks.length) continue;
+    const before = block.getBoundingClientRect().height;
+    const inner = marks.flatMap((m) => [m, ...m.querySelectorAll('*')]);
+    const styles = inner.map((m) => m.getAttribute('style'));
+    for (const m of inner) m.style.setProperty('line-height', '0', 'important');
+    const added = before - block.getBoundingClientRect().height;
+    inner.forEach((m, i) => (styles[i] === null ? m.removeAttribute('style') : m.setAttribute('style', styles[i])));
+    const p = mt.path(block);
+    if (added >= 1 && added > (out.get(p)?.added || 0)) out.set(p, { added, marks: marks.length });
+  }
+  return [...out];
+}
+
 // ---------- audit ----------
 
 // ---------- lite mode: no browser ----------
@@ -993,7 +1255,7 @@ const RENDERED = [
   'rendered measure (characters per line)', 'contrast', 'reflow at 320 and 375px', 'text spacing (WCAG 1.4.12)',
   'zoom growth of headings', 'web-font fallback', 'heading order and spacing', 'the checks in screen-and-ui.md and product-ui.md',
   'script of the text against its lang', 'punctuation in text a script inserts', 'numbers and units broken across lines',
-  'synthesized bold and italic', 'optical sizing', 'text moving when the web fonts arrive',
+  'form fields, text over pictures and note markers', 'synthesized bold and italic', 'optical sizing', 'text moving when the web fonts arrive',
 ];
 
 function loadPlaywright() {
@@ -1259,7 +1521,7 @@ async function audit(target, opts = {}) {
     const contrastFailures = (samples) => {
     const pairs = new Map();
     for (const c of samples) {
-      if (c.image) { notVerified.add('contrast over background images'); continue; }
+      if (c.image) continue; // spec 0042 PC1: pictureContrast measures these from the page as drawn
       // Text at opacity 0 after the scroll pass is not shown yet (a reveal that never fired);
       // its ratio would read 1:1 and its fix would lighten text that is fine once shown.
       if (c.hidden) { invisible.add(c.path); continue; }
@@ -1299,9 +1561,22 @@ async function audit(target, opts = {}) {
       const { c, ratio, need } = f;
       add('MT-CONTRAST', 'HIGH', `${c.path}`, contrastMeasured(f), contrastFix(f));
     }
+    const pictureSeen = new Set();
+    const pictures = async (p, samples, where) => {
+      for (const f of await pictureContrast(p, samples, notVerified)) {
+        if (pictureSeen.has(f.c.path)) continue;
+        pictureSeen.add(f.c.path);
+        add('MT-CONTRAST', 'HIGH', `${f.c.path}${where}`, pictureMeasured(f), pictureFix(f));
+      }
+    };
+    await pictures(page, desk.colors, '');
     // The same page with prefers-color-scheme: dark; report only what fails there and not here.
     const darkPage = await open(1280, null, { colorScheme: 'dark' });
-    const darkFails = contrastFailures(await darkPage.evaluate(() => window.__mt.colorSamples()));
+    const darkColors = await darkPage.evaluate(() => window.__mt.colorSamples());
+    const darkFails = contrastFailures(darkColors);
+    // Only where the dark scheme changes the text colour: the same colours were measured above.
+    const lightColor = new Map(desk.colors.map((c) => [c.path, c.color]));
+    await pictures(darkPage, darkColors.filter((c) => c.color !== lightColor.get(c.path)), ' (dark scheme)');
     await darkPage.close();
     const lightPaths = new Set([...lightFails.values()].map(({ c }) => c.path));
     for (const f of darkFails.values()) {
@@ -1408,6 +1683,9 @@ async function audit(target, opts = {}) {
     for (const c of product.caps) add('MT-CAPS-TRACKING', 'LOW', c.path, `capitals at ${c.size}px with letter-spacing ${+c.tracking.toFixed(2)}px (under 0.03em)`, 'letter-spacing: 0.06em (5 to 10% of the size, Bringhurst §2.1.6)');
     for (const c of product.capsText) add('MT-CAPS-TEXT', 'MEDIUM', c.path, `${c.letters} letters of running text in capitals`, 'lower case: capitals are for labels of a few words, not sentences');
     for (const s of product.small) add('MT-UI-SIZE', 'LOW', s.path, `${s.size}px interface text (house floor 12px)`, 'font-size: 0.75rem or more');
+    const { left } = await page.evaluate(fieldStyles);
+    for (const [face, paths] of byValue(left.map(([p, f]) => [p, `${f.face} beside ${f.around}`]))) add('MT-FIELD-FONT', 'LOW', listed(paths), `the browser's own typeface for controls, ${face} in the text around them`, 'input, select, textarea, button { font: inherit }');
+    for (const [p, m] of await page.evaluate(noteLeading)) add('MT-NOTE-LEADING', 'LOW', p, `raised or lowered figures add ${m.added.toFixed(1)}px to the block (${m.marks} of them), so its lines are unevenly spaced`, 'sup, sub { line-height: 0 }, or font-variant-position with a font that has the figures');
     await language(page, add, notVerified);
     // Spec 0030 X9: text in shadow roots and frames is outside every check; say so rather than pass it.
     const unseen = await page.evaluate(() => ({
@@ -1589,7 +1867,12 @@ async function audit(target, opts = {}) {
         return { sw, vw, culprits: wide.slice(0, 3).map((el) => window.__mt.path(el)) };
       });
       noteBreaks(width, await p.evaluate(numberBreaks));
-      if (width === 375) loadedBoxes[375] = await p.evaluate(blockBoxes);
+      if (width === 375) {
+        loadedBoxes[375] = await p.evaluate(blockBoxes);
+        const { small } = await p.evaluate(fieldStyles);
+        for (const [size, paths] of byValue(small)) add('MT-FIELD-SIZE', 'LOW', `${listed(paths)} at 375px`, `${size}px text in a form field: Safari on iPhone zooms the page in when a field under 16px takes focus`, 'font-size: 1rem or more on fields, at least on phones');
+        await pictures(p, await p.evaluate(() => window.__mt.colorSamples()), ' at 375px');
+      }
       if (r && r.hidden) add('MT-REFLOW', 'HIGH', `${r.culprits.join(', ')} at ${label}`, `text runs ${r.past}px past the ${r.vw}px viewport; hidden overflow keeps the page from scrolling, so it is cut off`, 'max-inline-size instead of fixed widths; let wide content scroll inside its own container');
       else if (r) add('MT-REFLOW', 'HIGH', `${r.culprits.join(', ') || 'page'} at ${label}`, `page is ${r.sw}px wide in a ${r.vw}px viewport`, 'max-inline-size instead of fixed widths; let tables scroll inside a wrapper');
       await p.close();

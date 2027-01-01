@@ -17,6 +17,9 @@ settles it.
 | Data tables, labels, badges and status text | [Dense product UI](../skills/measured-typography/references/product-ui.md) |
 | Which two typefaces to pair | [Families](../skills/measured-typography/references/taste.md#families), then `font-features.py text.woff2 heading.woff2 --metrics` for their proportions |
 | Inline code, icons beside labels, heading order, kerning, thin weights | [Screen and interface type](../skills/measured-typography/references/screen-and-ui.md) |
+| Form fields: placeholders, size and typeface | [Form fields](../skills/measured-typography/references/screen-and-ui.md#form-fields) |
+| Words on top of a picture | [Text over pictures](../skills/measured-typography/references/screen-and-ui.md#text-over-pictures), then `page-audit.js`, which measures each word |
+| Footnote markers and raised figures | Notes, at the end of [Beyond the site](../skills/measured-typography/references/rules.md#beyond-the-site) |
 | Where hard spaces go | [Link short numerical expressions](../skills/measured-typography/references/rules.md#246-link-short-numerical-expressions-with-hard-spaces) |
 | Making a layout work right to left | [Physical to logical map](../skills/measured-typography/references/logical-and-language.md#physical-to-logical-map) and [Mirroring](../skills/measured-typography/references/logical-and-language.md#mirroring) |
 | Quotes, decimals, units and dates for a locale | [Locale conventions](../skills/measured-typography/references/logical-and-language.md#locale-conventions-the-pattern), worked for English, Finnish and Swedish |

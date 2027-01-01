@@ -201,7 +201,7 @@ last two. Read it before aesthetic choices or a review with a point of view.
 
 | File | Read when |
 |---|---|
-| `references/rules.md` | citing a rule or needing its variants (indents, heading math, small caps exceptions, verse) |
+| `references/rules.md` | citing a rule or needing its variants (indents, heading math, small caps, notes) |
 | `references/css-modern.md` | older CSS: whether a property exists, its current name, browser support |
 | `references/logical-and-language.md` | anything multilingual, right-to-left or mixed-direction; locale quotes, numbers, units and hyphenation (EN, FI, SV worked examples) |
 | `scripts/measure-line.js` | stating, shipping or solving a measure (`--solve`) |
@@ -209,8 +209,8 @@ last two. Read it before aesthetic choices or a review with a point of view.
 | `references/taste.md` | choosing or pairing faces, display and dark-mode text, a review for quality |
 | `references/fine-tune.md` | making a decent page better |
 | `references/audit.md` | any review: running the tools, severities, verdict, report and the rule catalogue |
-| `references/screen-and-ui.md` | inline code, icons beside labels, heading hierarchy and spacing, kerning, thin weights, light text on dark |
-| `references/product-ui.md` | dashboards, admin tools and data tables: number columns, labels, badges and status text, truncation |
+| `references/screen-and-ui.md` | inline code, icons beside labels, form fields, text over pictures, heading hierarchy, kerning, thin weights, light text on dark |
+| `references/product-ui.md` | dashboards and data tables: number columns, labels, badges and status text, truncation |
 | `scripts/lint-css.js` | linting source of any kind (`audit.md` lists the formats) or a pull request (`--diff`) |
 | `scripts/page-audit.js` | a rendered page: reflow, measure, contrast, spacing, fonts, zoom; `--lite` without a browser |
 | `scripts/before-after.js` | changing an existing page: pictures of both, the words compared |
