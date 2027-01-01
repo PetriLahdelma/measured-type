@@ -4,6 +4,21 @@ Notable changes to Measured Type. Each release has full notes on the
 [releases page](https://github.com/PetriLahdelma/measured-type/releases), and
 each change has a spec in [`specs/`](specs/).
 
+## Unreleased
+
+### Added
+
+- `SKILL.md` has a workflow for tuning a design system (spec 0040).
+  `references/design-system.md` covers finding the file that decides the type,
+  which layer each decision belongs in and comparing the pages that inherit a
+  change.
+
+### Changed
+
+- To stay inside its word limit, `SKILL.md` no longer describes the two fluid
+  forms that `type-scale.js --fit` prints. `rules.md` §3.1.1 still does. The example phrase "make this
+  nicer to read" is gone from the fine-tuning workflow.
+
 ## 1.11.0 (26 December 2026)
 
 A fine-tune pass for a page that already works, and a before and after of
