@@ -395,7 +395,8 @@ function lintHtml(source, file, opts, out) {
   const text = source
     .replace(/<(script|style|code|pre|kbd|samp|tt|textarea)\b[\s\S]*?<\/\1>/gi, blank)
     .replace(/<!--[\s\S]*?-->/g, blank)
-    .replace(/<[^>]*>/g, blank)
+    // Spec 0041 I3: a block's tag leaves a paragraph separator, so each block is read on its own.
+    .replace(/<[^>]*>/g, (tag) => (BLOCK_TAG.test(tag) ? BLOCK_END + blank(tag.slice(1)) : blank(tag)))
     // Spec 0030 X4: character references for straight quotes are straight quotes to the reader.
     .replace(/&(quot|#34|#x22|apos|#39|#x27);/gi, (m, n) => (/quot|34|22/i.test(n) ? '"' : "'"));
   const textLineAt = lineIndex(text);
@@ -416,15 +417,24 @@ const languageTagFix = (value) => (/^[a-z]{2,3}_[a-z]{2}$/i.test(value)
   ? `lang="${value.replace('_', '-')}" (a hyphen, not an underscore)`
   : 'a BCP 47 tag such as en, fi or sv-FI');
 
+const BLOCK_END = '\u2029';
+const BLOCK_TAG = /^<\/?(?:address|article|aside|blockquote|body|button|caption|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|legend|li|main|nav|ol|option|p|section|select|summary|table|tbody|td|tfoot|th|thead|title|tr|ul)\b/i;
+
 // Plain-text punctuation, shared by the HTML lint and the rendered pass in page-audit.js (spec 0022
 // P1, P2). Primes go first and are masked, so the double prime of 5'11" cannot open a quote pair.
+const PRIMES = 'straight quotes for primes';
+const PRIMES_FIX = 'prime ′ (U+2032) for feet and minutes, double prime ″ (U+2033) for inches and seconds';
+// Spec 0041: a number closed up to a straight double quote. inchMarks says which of them are inches.
+const INCHES = /(?<![\p{L}\d.,/$€£¥])(?:(?:\d+[\s-])?\d+\/\d+|\d+(?:[.,]\d+)?\s?[¼½¾⅐-⅞]?|[¼½¾⅐-⅞])(?<!\s)"/gu;
+const ENDS_QUOTE = /^"[ \t]*(?:[.,;:!?)\]](?!\S*")|\u2029|$)/;
 const TEXT_CHECKS = [
-  ['MT-PUNCT', /\b\d+'\s?\d+(?:\.\d+)?"|\d+°\s?\d+'(?:\s?\d+(?:\.\d+)?")?|(?<![\d'])\b\d+'(?=[\s,.;:)]|$)/g, 'straight quotes for primes', 'prime ′ (U+2032) for feet and minutes, double prime ″ (U+2033) for inches and seconds'],
+  ['MT-PUNCT', /\b\d+'\s?\d+(?:\.\d+)?"|\d+°\s?\d+'(?:\s?\d+(?:\.\d+)?")?|(?<![\d'])\b\d+'(?=[\s,.;:)]|$)/g, PRIMES, PRIMES_FIX],
+  ['MT-PUNCT', INCHES, PRIMES, PRIMES_FIX],
   ['MT-MINUS', /(^|[\s( ])-\d/g, 'hyphen-minus before a number', 'U+2212 minus (&minus;)'],
   ['MT-RANGE', /\b\d{1,4}-\d{1,4}\b(?!-)/g, 'hyphen in a number range', 'en dash, U+2013 (&ndash;)'],
   // A pair of straight double quotes, or a straight single quote inside a word (it's), after one
   // (readers', a closing quote) or before one (an opening quote).
-  ['MT-QUOTES', /"[^"\n]{1,200}"|\p{L}'(?=\p{L})|\p{L}'(?=[\s.,;:!?)\]]|$)|(?<=^|[\s(\[])'(?=\p{L})/gu, 'straight quotes', 'typographic quotes and apostrophes for the language'],
+  ['MT-QUOTES', /"[^"\n\u2029]{1,200}"|\p{L}'(?=\p{L})|\p{L}'(?=[\s.,;:!?)\]]|$)|(?<=^|[\s(\[])'(?=\p{L})/gu, 'straight quotes', 'typographic quotes and apostrophes for the language'],
   // Two hyphens between words, spaced or closed up; a flag (--verbose) starts a word instead.
   ['MT-PUNCT', /(?<=\s)--(?=\s)|(?<=\p{L})--(?=\p{L})/gu, 'two hyphens for a dash', 'em dash — (U+2014) closed up, or a spaced en dash – (U+2013)'],
   ['MT-PUNCT', /(?<!\.)\.\.\.(?!\.)/g, 'three full stops for an ellipsis', 'ellipsis … (U+2026)'],
@@ -439,12 +449,61 @@ const TEXT_CHECKS = [
   ['MT-PUNCT', /[¶§]{1,2} (?=\d)/g, 'a breaking space after ¶ or §', 'a no-break space (U+00A0, &nbsp;) after ¶ and §'],
 ];
 
+// Spec 0041 I1, I2: a double quote after a number is an inch mark or the end of a quotation. The marks
+// of a block are read in order: with no quotation open it is an inch mark; with one open it closes the
+// quotation, unless a later mark does. Straight and curly marks nest, so each pair is tracked on its
+// own: the ” of an outer quotation says nothing about a straight one inside it. Returns the index of
+// each inch match.
+function inchMarks(text) {
+  const numbers = new Map([...text.matchAll(INCHES)].map((m) => [m.index + m[0].length - 1, m.index]));
+  const inches = new Set();
+  if (!numbers.size) return inches;
+  const marks = [...text.matchAll(/["“”„«»\u2029]/g)].map(({ 0: mark, index }) => {
+    if (mark === BLOCK_END) return { index, kind: 'end' };
+    if (numbers.has(index)) return { index, kind: 'number' };
+    const before = text[index - 1] ?? ' ';
+    const spaced = /\s/.test(text[index + 1] ?? ' ');
+    // “ opens in English and closes in German, ” also opens in Finnish and Swedish: the side the text is
+    // on decides, and the English direction only when both sides are alike.
+    if (mark !== '"') {
+      const opens = /[\s(\[]/.test(before) === spaced ? /[“„«]/.test(mark) : !spaced;
+      return { index, kind: opens ? 'curly-open' : 'curly-close' };
+    }
+    // Nothing left in the block to quote, or punctuation that follows a quotation. An inline tag may
+    // have left space in front of the mark.
+    if (ENDS_QUOTE.test(text.slice(index))) return { index, kind: 'close' };
+    if (/[,:]/.test(before)) return { index, kind: spaced ? 'close' : 'open' };
+    if (!/[\s(\[{=<>/\-\u2013\u2014]/.test(before)) return { index, kind: 'close' };
+    // Space on both sides is where an inline tag stood, and says nothing about the direction.
+    return { index, kind: spaced ? 'either' : 'open' };
+  });
+  let straight = false;
+  let curly = false;
+  marks.forEach(({ index, kind }, i) => {
+    if (kind === 'end') straight = curly = false;
+    else if (kind === 'number') {
+      const closer = straight ? /^close$/ : /close$/;
+      const passed = straight ? /^(number|curly-)/ : /^number$/;
+      const later = straight || curly ? marks.slice(i + 1).find((m) => !passed.test(m.kind)) : null;
+      if (!(straight || curly) || (later && closer.test(later.kind))) inches.add(numbers.get(index));
+      else if (straight) straight = false;
+      else curly = false;
+    } else if (kind === 'curly-open') curly = true;
+    else if (kind === 'curly-close') { if (curly) curly = false; else straight = false; }
+    else if (kind === 'close') { if (straight) straight = false; else curly = false; }
+    else straight = kind === 'open' || !straight;
+  });
+  return inches;
+}
+
 function textFindings(source) {
   let text = source;
   const found = [];
   const words = new Set();
   for (const [rule, re, what, fix] of TEXT_CHECKS) {
+    const inches = re === INCHES ? inchMarks(text) : null;
     for (const m of text.matchAll(re)) {
+      if (inches && !inches.has(m.index)) continue;
       if (rule === 'MT-RANGE' && /\d{4}-\d{2}-\d{2}/.test(text.slice(Math.max(0, m.index - 5), m.index + 12))) continue;
       // A leading zero (040-123) is a phone or code fragment, and a numbered standard (ISO 8601-1) is a name.
       if (rule === 'MT-RANGE' && (/^0\d/.test(m[0]) || /\b[A-Z]{2,5}\s?$/.test(text.slice(Math.max(0, m.index - 8), m.index)))) continue;
@@ -470,7 +529,7 @@ function textFindings(source) {
       }
       found.push({ rule, index, measured: `${what}: ${shown}`, fix });
     }
-    if (what === 'straight quotes for primes') text = text.replace(re, (s) => s.replace(/['"]/g, '′'));
+    if (what === PRIMES) text = text.replace(re, (s, ...rest) => (inches && !inches.has(rest[0]) ? s : s.replace(/['"]/g, '′')));
   }
   return found.sort((a, b) => a.index - b.index);
 }
