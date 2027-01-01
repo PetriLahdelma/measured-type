@@ -26,11 +26,12 @@ test page.
 
 - **FF1** The text a field shows is checked for contrast like any other text:
   a typed value, the chosen option of a `select`, the label of an
-  `input type=submit` and a placeholder in its own colour and opacity (WCAG
+  `input type=submit` (the browser's own where it has no value) and a
+  placeholder in its own colour and opacity (WCAG
   1.4.3 covers placeholder text).
 - **FF2** A field that shows no text is left alone: no value and a blank or
   transparent placeholder, a checkbox, a hidden field. Disabled fields stay
-  exempt. The browser's default field and placeholder colours on white are not
+  exempt from every check here. The browser's default field and placeholder colours on white are not
   reported.
 - **FF3** MT-FIELD-SIZE (LOW): a text field or `select` under 16px at 375px,
   because Safari on iPhone zooms the page in when such a field takes focus. A
@@ -38,7 +39,9 @@ test page.
   are not fields to type in.
 - **FF4** MT-FIELD-FONT (LOW): a control still in the browser's own typeface
   while the text around it is in another. A face the author chose, such as
-  monospace for a code, is not reported.
+  monospace for a code, is not reported, even where it matches the browser's.
+- **FF5** What a field holds is never printed, since it can be a password or a
+  name. A finding says "the typed value" or "the chosen option".
 
 ### Text over pictures
 
@@ -54,15 +57,19 @@ test page.
 - **PC3** Words are judged one by one: a word over the dark half of a picture
   does not hide or excuse one over the pale half.
 - **PC4** The fix names the weakest black or white layer, in steps of 5%, with
-  which every failing word passes.
+  which every measured word passes, those that passed before included.
 - **PC5** An `img`, `video`, `canvas` or `svg` painted behind the text is a
-  picture, like a `background-image`.
+  picture, like a `background-image`. It is looked for behind every word of
+  the element, not only the first.
 - **PC6** A picture that moves, letters filled with a picture
-  (`background-clip: text`), text the audit cannot bring whole into the window
+  (`background-clip: text`), words the audit cannot bring whole into the window
   and text past the twelfth window of pictures are listed under Not verified.
 - **PC7** The pictures are measured at 1280 and 375px, because a crop changes
-  with the width, and in the dark scheme for text whose colour changes there.
+  with the width, and in the dark scheme, which can change a picture and leave
+  the text colour alone.
 - **PC8** A field over a picture is measured as one word.
+- **PC9** Opacity on the text alone is counted. Opacity that fades the text
+  and its picture together is listed under Not verified.
 
 ### Note markers
 
