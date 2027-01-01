@@ -44,10 +44,21 @@ each change has a spec in [`specs/`](specs/).
 - **A page with no `lang`, or one that is no language tag, is HIGH instead of
   MEDIUM** (`MT-LANG`), because it fails WCAG 3.1.1. The verdict for such a page
   is now Block and the exit code 1 (spec 0046).
-- The label of a disabled control no longer needs contrast, as WCAG 1.4.3 says
-  (spec 0046).
+- The label of a disabled control no longer needs contrast, as WCAG 1.4.3 says,
+  and neither does a bar or slash that only keeps links apart (spec 0046).
 - Hovered, focused and pressed states, and words drawn by `::before` and
   `::after`, are listed under Not verified (spec 0046).
+- The report of the `measured-type` command follows the reader’s light or dark
+  scheme. It names the page and the day, counts each group at the top, sets
+  each measurement and its fix apart and shows a swatch beside every colour.
+  It no longer points to scripts or shows the folders a file is in (spec 0045).
+- The before and after sheet has a dark scheme, lists the changed words and
+  stacks the desktop pair on a phone (spec 0045).
+- The README images are redrawn: Before and After are named on both recipe
+  images, no page is cut through a line of text, and phones get drawings of
+  their own (spec 0045).
+- The headlines of both tuned example pages step down on a phone, so they keep
+  their two lines (spec 0045).
 - The live documents use curly quotes and British spelling. The heading
   `Rule catalog` in `audit.md` is now “Rule catalogue” (spec 0044).
 - `taste.md` says when lighter type on dark goes too far, so it no longer

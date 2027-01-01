@@ -40,6 +40,10 @@ exempts. A tool that says “never approve what was not computed” cannot do th
 - **AX8** `audit.md` has a table of the WCAG criteria covered and names what is
   not. The references give a scrolling table that works from the keyboard, the
   24px target, quiet ornaments, real underlines and lists that stay lists.
+- **AX9** A bar, slash, dot or small chevron that stands alone between links is
+  decoration and exempt from `MT-CONTRAST` (WCAG 1.4.3, “pure decoration”).
+  Found on Django’s documentation, where a pale `|` was HIGH. In a link, a
+  button or a table cell the same sign is still judged.
 
 ## Left out
 

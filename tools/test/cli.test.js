@@ -29,8 +29,8 @@ test('CL1 the command writes a readable report, prints a summary and exits 0', (
   assert.match(r.stdout, /Start here\n {2}- Some text is too pale to read comfortably/);
   const report = fs.readFileSync(path.join(tmp, 'measured-type-report.html'), 'utf8');
   assert.match(report, /<h3>Some text is too pale to read comfortably<\/h3>/);
-  assert.match(report, /Measured: 1\.61:1/);
-  assert.match(report, /Try: color: #/);
+  assert.match(report, /<dt>Measured<\/dt>\n<dd>1\.61:1/);
+  assert.match(report, /<dt>Try<\/dt>\n<dd>color: /);
   assert.match(report, /data:image\/jpeg;base64,/);
   assert.match(report, /<h2>Not checked<\/h2>/);
   assert.doesNotMatch(r.stdout + report.replace(/base64,[^"]+/g, ''), /Verdict|\bBlock\b|\bHIGH\b/);
@@ -95,8 +95,8 @@ test('CL4 a file that is not a report is never replaced', () => {
 test('CL1 every place keeps its measurement and its fix, those past the fourth in a list that opens', () => {
   const findings = Array.from({ length: 7 }, (_, k) => ({ rule: 'MT-CONTRAST', severity: 'HIGH', location: `p.n${k}`, measured: `m${k}`, fix: `f${k}` }));
   const out = html({ findings, notVerified: [] }, { name: 'x' });
-  for (const { location, measured, fix } of findings) for (const part of [location, `Measured: ${measured}`, `Try: ${fix}`]) assert.ok(out.includes(part), part);
-  assert.match(out, /<details>\n<summary>3 more<\/summary>/);
+  for (const { location, measured, fix } of findings) for (const part of [location, `<dt>Measured</dt>\n<dd>${measured}</dd>`, `<dt>Try</dt>\n<dd>${fix}</dd>`]) assert.ok(out.includes(part), part);
+  assert.match(out, /<details>\n<summary>3 more places<\/summary>/);
 });
 
 test('CL5 without Playwright\'s Chromium the command uses Chrome or Edge, and says what to do when there is neither', async () => {

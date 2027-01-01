@@ -191,7 +191,8 @@ pressed state, text a stylesheet draws with `::before` or `::after`, container u
 with units the linter cannot evaluate (`lh`, `cap`), text in shadow roots and
 iframes, stylesheets behind `@import` the page cannot read, indented Sass,
 interpolated parts of class expressions and stylesheets lite mode cannot open.
-Disabled controls and their labels are exempt from MT-CONTRAST (WCAG 1.4.3).
+Disabled controls, their labels and signs that only keep links apart (`|`, `/`)
+are exempt from MT-CONTRAST (WCAG 1.4.3).
 
 A rule the tools do not cover (pairing, hierarchy, emphasis, rhythm) still goes
 in the same table under the closest section number, with the kind stated.

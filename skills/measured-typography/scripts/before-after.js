@@ -259,6 +259,9 @@ function sheet(before, after, lines) {
     const figure = (side, state) => `<figure><figcaption>${side}${state.cut[width] ? `, the first ${MAX_HEIGHT}px` : ''}</figcaption><img src="${side.toLowerCase()}-${width}.png" alt="The page ${side.toLowerCase()} the changes, ${width}px wide"></figure>`;
     return `<section id="w${width}">\n<h2>${name}, ${width}px</h2>\n<div class="pair">${figure('Before', before)}${figure('After', after)}</div>\n</section>`;
   };
+  // The places that differ start with a hyphen on the command line; here they are a list.
+  const notes = lines.map((l) => (l.startsWith('- ') ? `<li>${esc(l.slice(2))}</li>` : `<p>${esc(l)}</p>`)).join('\n')
+    .replace(/<li>[\s\S]*<\/li>/, (items) => `<ul>\n${items}\n</ul>`);
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -266,23 +269,30 @@ function sheet(before, after, lines) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Before and after</title>
 <style>
-body { margin: 0; padding-block: 2.5rem; color: #20211f; background: #ecebe7; font: 1rem/1.5 system-ui, sans-serif; }
+:root { color-scheme: light dark; --ink: #20211f; --soft: #56554f; --ground: #ecebe7; --rule: #c9c7c0; }
+@media (prefers-color-scheme: dark) { :root { --ink: #e8e5de; --soft: #aaa69c; --ground: #1a1a18; --rule: #3b3a36; } }
+body { margin: 0; padding-block: 2.5rem; color: var(--ink); background: var(--ground); font: 1rem/1.5 system-ui, sans-serif; }
 h1, p, section { padding-inline: 1.5rem; }
 h1 { margin: 0 0 0.75rem; font-size: 1.75rem; line-height: 1.2; }
 p { margin: 0; max-inline-size: 36em; overflow-wrap: anywhere; }
-section { padding-block: 2rem 1.5rem; }
-h2 { margin: 0 0 0.75rem; font-size: 1.25rem; line-height: 1.3; }
+p + p, ul + p { margin-block-start: 0.25rem; }
+ul { margin-block: 0.25rem; padding-inline: 2.75rem 1.5rem; max-inline-size: 36em; overflow-wrap: anywhere; }
+section { padding-block: 2.5rem 1.5rem; }
+h2 { margin: 0 0 1rem; font-size: 1.25rem; line-height: 1.3; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem; align-items: start; }
 #w375 .pair { max-inline-size: 50rem; }
+@media (max-width: 40rem) { h1, p, section { padding-inline: 1rem; } .pair { gap: 1rem; } #w1280 .pair { grid-template-columns: minmax(0, 1fr); } }
 figure { margin: 0; }
-figcaption { margin-block-end: 0.5rem; }
-img { display: block; max-inline-size: 100%; block-size: auto; border: 1px solid #c9c7c0; }
+figcaption { margin-block-end: 0.5rem; color: var(--soft); }
+img { display: block; max-inline-size: 100%; block-size: auto; outline: 1px solid var(--rule); }
 </style>
 </head>
 <body>
+<main>
 <h1>Before and after</h1>
-${lines.map((l) => `<p>${esc(l)}</p>`).join('\n')}
+${notes}
 ${WIDTHS.map(pair).join('\n')}
+</main>
 </body>
 </html>
 `;

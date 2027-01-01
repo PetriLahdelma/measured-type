@@ -5,7 +5,7 @@ size, enough contrast and a comfortable line length. `after.html` is
 the same page after a pass with Measured Type. The words, the typeface and the
 colours are the same. Open both in a narrow window.
 
-![The same recipe before and after.](../../docs/images/recipe-before-after.png)
+![The same recipe before and after: a lighter, larger headline in two even lines, a small caps label, curly quotes, real fractions and amounts that line up.](../../docs/images/recipe-before-after.png)
 
 Claude wrote both pages for this example, the second by following the skill,
 so this shows what the skill asks for. It is not a test against a model
@@ -16,6 +16,7 @@ without it; those are in [`docs/evidence.md`](../../docs/evidence.md).
 | | Before | After | Why |
 |---|---|---|---|
 | Headline | 40px bold, line-height 1.3 | 52px semibold on two body lines, tracked -0.02em | large type earns its size with less weight and tighter lines (2.2.2, 3.1.1) |
+| Headline on a phone | 40px, three lines at 375px | 34px, two lines | the size steps down so the break holds (3.1.1) |
 | Headline break | “for a / slow morning” | “Cardamom buns / for a slow morning” | `text-wrap: balance` and a hard space |
 | Label | bold lowercase | real small caps, spaced 0.08em | set apart by form, not only colour (2.1.6, 3.2.2) |
 | Yield line | roman | the typeface’s true italic | a second voice without a second typeface |

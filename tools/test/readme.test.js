@@ -61,7 +61,7 @@ test('V4 Robert Bringhurst is credited before any other source', () => {
 });
 
 test('V5 the recipe pair has the same words, typeface and colours', () => {
-  const text = (name) => read(`examples/recipe/${name}.html`).replace(/^[\s\S]*<body>/, '').replace(/<\/t[dr]>/g, ' ').replace(/<[^>]+>/g, '')
+  const text = (name) => read(`examples/recipe/${name}.html`).replace(/^[\s\S]*<body>/, '').replace(/<\/t[dhr]>/g, ' ').replace(/<[^>]+>/g, '')
     .replace(/1\/2/g, '½').replace(/(\d)\s+½/g, '$1½').replace(/×/g, 'x').replace(/[“”"’'–-]/g, '').replace(/\s+/g, ' ').trim();
   assert.equal(text('after'), text('before'));
   const css = (name) => read(`examples/recipe/${name}.css`);

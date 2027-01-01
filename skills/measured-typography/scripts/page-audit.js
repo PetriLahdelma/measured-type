@@ -154,7 +154,7 @@ function pageHelpers() {
       const shown = [...mt.textElements().map((el) => ({ el })), ...mt.fieldText()];
       document.querySelectorAll('[data-mt-pic]').forEach((el) => el.removeAttribute('data-mt-pic'));
       const pictures = mt.pictureElements();
-      const samples = shown.filter(({ el }) => !mt.inactive(el)).map(({ el, placeholder }, i) => {
+      const samples = shown.filter(({ el }) => !mt.inactive(el) && !mt.separator(el)).map(({ el, placeholder }, i) => {
         const cs = getComputedStyle(el, placeholder ? '::placeholder' : null);
         // Spec 0046 AX4: a label in a drawing takes its colour from fill, and its size from the drawing's scale.
         const drawn = el.namespaceURI === 'http://www.w3.org/2000/svg';
@@ -252,6 +252,12 @@ function pageHelpers() {
       if (el.closest(':disabled, [aria-disabled="true"]')) return true;
       const label = el.closest('label');
       return Boolean(label && label.control && label.control.matches(':disabled, [aria-disabled="true"]'));
+    },
+    // Spec 0046 AX9: a bar, slash or dot that only keeps links apart is decoration (WCAG 1.4.3). In a control
+    // or a table cell the same sign may carry meaning.
+    separator(el) {
+      const own = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join('').trim();
+      return /^[|/\\·•›»\s]+$/.test(own) && !el.closest('a, button, td, th, [role=button], [role=link], [role=cell], [role=gridcell]');
     },
     // Spec 0046 AX4: a painted shape of a drawing, such as the bar under its own label.
     shape(s) {

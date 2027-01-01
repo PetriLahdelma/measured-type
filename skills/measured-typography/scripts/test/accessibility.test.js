@@ -111,3 +111,10 @@ test('AX8 the references say what the audit covers of WCAG and what it does not,
   assert.match(read('rules.md'), /content: "\\2022" \/ ""/);
   assert.match(read('taste.md'), /role="list"/);
 });
+
+test('AX9 a sign that only keeps links apart is decoration; a pale word, a control and a table cell are not', async () => {
+  const r = await run('ax9.html', '<p class="nav"><a href="#">Home</a> | <a href="#">Docs</a> | <a href="#">Blog</a></p><span class="sep">/</span><p class="word">Home | Docs</p><a class="next" href="#">\u203a</a><table><tr><td class="cell">\u2022</td></tr></table>',
+    { css: 'a { color: #222 } .nav, .sep, .word, .next, .cell { color: #ccc }' });
+  for (const c of ['p.nav', 'span.sep']) assert.equal(at(r, 'MT-CONTRAST', c).filter((f) => f.location === c).length, 0, `${c}: ${show(r)}`);
+  for (const c of ['p.word', 'a.next', 'td.cell']) assert.equal(at(r, 'MT-CONTRAST', c).length, 1, `${c}: ${show(r)}`);
+});
