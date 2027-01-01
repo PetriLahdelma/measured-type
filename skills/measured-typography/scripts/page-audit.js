@@ -40,7 +40,7 @@
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { measureLines, leadingFloor } = require('./measure-line.js');
-const { toMarkdown, lint, verdictOf, textFindings, isLanguageTag, languageTagFix } = require('./lint-css.js');
+const { toMarkdown, lint, verdictOf, textFindings, isLanguageTag, languageTagFix, blocksZoom } = require('./lint-css.js');
 const { apcaLc } = require('./apca.js');
 const { nearestPassing } = require('./contrast-fix.js');
 
@@ -154,8 +154,10 @@ function pageHelpers() {
       const shown = [...mt.textElements().map((el) => ({ el })), ...mt.fieldText()];
       document.querySelectorAll('[data-mt-pic]').forEach((el) => el.removeAttribute('data-mt-pic'));
       const pictures = mt.pictureElements();
-      const samples = shown.filter(({ el }) => !el.closest(':disabled, [aria-disabled="true"]')).map(({ el, placeholder }, i) => {
+      const samples = shown.filter(({ el }) => !mt.inactive(el)).map(({ el, placeholder }, i) => {
         const cs = getComputedStyle(el, placeholder ? '::placeholder' : null);
+        // Spec 0046 AX4: a label in a drawing takes its colour from fill, and its size from the drawing's scale.
+        const drawn = el.namespaceURI === 'http://www.w3.org/2000/svg';
         const grounds = [];
         let image = false;
         let host = null; // the element that paints the picture
@@ -198,7 +200,7 @@ function pageHelpers() {
             }
             if (covered) break;
             // Spec 0042 PC5: an img, video, canvas or drawing behind the text is a picture as well.
-            if (st.backgroundImage !== 'none' || mt.picture(s, el)) { image = true; host = s; break; }
+            if (st.backgroundImage !== 'none' || mt.picture(s, el) || (drawn && mt.shape(s))) { image = true; host = s; break; }
             const bg = mt.rgba(st.backgroundColor);
             if (!bg || /, 0\)$/.test(bg)) continue;
             const own = s.contains(el) ? 1 : parseFloat(st.opacity);
@@ -209,7 +211,7 @@ function pageHelpers() {
         }
         // Spec 0042 PC5: the probe above is one point; a picture may lie behind other words only.
         if (!image) {
-          host = mt.pictureBehind(el, pictures);
+          host = mt.pictureBehind(el, drawn ? [...pictures, ...mt.shapesOf(el)] : pictures);
           image = !!host;
         }
         // Spec 0042 PC9: over a picture, opacity on an element that holds the picture too, or that paints
@@ -230,15 +232,39 @@ function pageHelpers() {
         // Spec 0042 PC6: with background-clip: text the picture is the letters, not their ground.
         let filled = false;
         for (let p = el; image && p && !filled; p = p.parentElement) filled = /text/.test(getComputedStyle(p).webkitBackgroundClip || '');
+        const ink = drawn ? cs.fill : cs.webkitTextFillColor || cs.color;
+        // Letters drawn with a gradient, a pattern or an outline alone have no one colour to compare.
+        const clear = (c) => /, 0\)$/.test(mt.rgba(c) || '');
+        if (drawn ? /^(url|none)/.test(ink) : clear(ink) && !clear(cs.color)) { filled = true; image = true; }
         const video = image && ((!!host && host.tagName === 'VIDEO') || (!!stack && stack.some((s) => s.tagName === 'VIDEO')));
         if (image && !filled) el.setAttribute('data-mt-pic', i);
-        const fg = mt.rgba(cs.color);
+        if (drawn) fade *= parseFloat(cs.fillOpacity);
+        const fg = filled ? null : mt.rgba(ink);
         const color = fg && fg.replace(/, ([\d.]+)\)$/, (m, a) => `, ${+(parseFloat(a) * fade).toFixed(3)})`);
-        return { i, filled, video, fadedPicture, path: mt.path(el) + (placeholder ? '::placeholder' : ''), color, rawColor: cs.color, faded: fade < 1 ? +fade.toFixed(2) : null, grounds, image, fadedGround, hidden: fade === 0, size: parseFloat(cs.fontSize), weight: parseInt(cs.fontWeight, 10) };
+        return { i, filled, video, fadedPicture, path: mt.path(el) + (placeholder ? '::placeholder' : ''), color, rawColor: ink, drawn, faded: fade < 1 ? +fade.toFixed(2) : null, grounds, image, fadedGround, hidden: fade === 0, size: parseFloat(cs.fontSize) * (drawn ? mt.drawnScale(el) : 1), weight: parseInt(cs.fontWeight, 10) };
       });
       probe.remove();
       window.scrollTo(0, startY);
       return samples;
+    },
+    // Spec 0046 AX5: a control that is switched off, and its label, need no contrast (WCAG 1.4.3).
+    inactive(el) {
+      if (el.closest(':disabled, [aria-disabled="true"]')) return true;
+      const label = el.closest('label');
+      return Boolean(label && label.control && label.control.matches(':disabled, [aria-disabled="true"]'));
+    },
+    // Spec 0046 AX4: a painted shape of a drawing, such as the bar under its own label.
+    shape(s) {
+      return Boolean(s.ownerSVGElement) && /^(rect|circle|ellipse|path|polygon|image|use)$/.test(s.tagName) && getComputedStyle(s).fill !== 'none';
+    },
+    shapesOf(el) {
+      let root = el.ownerSVGElement;
+      while (root && root.ownerSVGElement) root = root.ownerSVGElement;
+      return root ? [...root.querySelectorAll('rect, circle, ellipse, path, polygon, image, use')].filter((s) => window.__mt.shape(s)) : [];
+    },
+    drawnScale(el) {
+      const m = el.getScreenCTM && el.getScreenCTM();
+      return m ? Math.hypot(m.a, m.b) : 1;
     },
     // Spec 0042 FF1, FF2: fields that show text of their own: a typed value, a chosen option, a button's
     // label or a placeholder. A placeholder that is blank or transparent shows nothing.
@@ -994,8 +1020,8 @@ const listed = (paths) => (paths.length > 3 ? `${paths.slice(0, 3).join(', ')} a
 // L1 to L3 and P1 to P3, from the text the reader gets at 1280px.
 async function language(page, add, notVerified) {
   const t = await page.evaluate(pageText);
-  if (!t.html) add('MT-LANG', 'MEDIUM', 'html', NO_LANG, '<html lang="en"> (the language of the page), and lang on every passage in another language');
-  else if (!isLanguageTag(t.html)) add('MT-LANG', 'MEDIUM', 'html', `lang="${t.html}" on <html> is not a language tag`, languageTagFix(t.html));
+  if (!t.html) add('MT-LANG', 'HIGH', 'html', NO_LANG, '<html lang="en"> (the language of the page), and lang on every passage in another language');
+  else if (!isLanguageTag(t.html)) add('MT-LANG', 'HIGH', 'html', `lang="${t.html}" on <html> is not a language tag`, languageTagFix(t.html));
   for (const tag of t.tags) if (!isLanguageTag(tag.value)) add('MT-LANG', 'MEDIUM', tag.path, `lang="${tag.value}" on <${tag.tag}> is not a language tag`, languageTagFix(tag.value));
   for (const s of t.scopes) {
     const lang = s.lang;
@@ -1214,7 +1240,7 @@ const UNSEEN = 'contrast over background images the audit could not see whole';
 async function pictureContrast(page, samples, notVerified) {
   const on = new Map(samples.filter((c) => c.image && !c.hidden).map((c) => [String(c.i), c]));
   for (const c of on.values()) {
-    if (c.filled) { notVerified.add('contrast of letters filled with a gradient or picture (background-clip: text)'); on.delete(String(c.i)); }
+    if (c.filled) { notVerified.add('contrast of letters filled with a gradient or picture, or drawn as an outline'); on.delete(String(c.i)); }
     else if (c.fadedPicture) { notVerified.add('contrast where opacity fades the text and the picture under it together'); on.delete(String(c.i)); }
   }
   const out = [];
@@ -1223,7 +1249,7 @@ async function pictureContrast(page, samples, notVerified) {
     let el = document.getElementById('mt-pic');
     if (!f) { if (el) el.remove(); return; }
     if (!el) { el = document.createElement('style'); el.id = 'mt-pic'; document.head.appendChild(el); }
-    el.textContent = `*, *::placeholder { -webkit-text-fill-color: ${f} !important; text-decoration-color: transparent !important; caret-color: transparent !important; transition: none !important; }`;
+    el.textContent = `*, *::placeholder { -webkit-text-fill-color: ${f} !important; text-decoration-color: transparent !important; caret-color: transparent !important; transition: none !important; } svg text, svg text * { fill: ${f} !important; }`;
   }, fill);
   const shot = async () => (await page.screenshot({ scale: 'css' })).toString('base64');
   const startY = await page.evaluate(() => scrollY);
@@ -1279,6 +1305,7 @@ async function pictureContrast(page, samples, notVerified) {
 // The weakest layer between the picture and the text, in steps of 5%, with which every measured word
 // passes: black or white, whichever gets there first.
 function pictureFix({ c, need, seen }) {
+  if (c.drawn) return 'another fill for the text, or move it off the shape it sits on';
   const text = parseColor(c.color);
   const shades = luminance(text) > 0.18 ? [0, 255] : [255, 0];
   for (let a = 5; a <= 95; a += 5) {
@@ -1478,7 +1505,7 @@ async function audit(target, opts = {}) {
   const own = !opts.browser;
   const browser = opts.browser || (await loadPlaywright().chromium.launch());
   const findings = [];
-  const notVerified = new Set(['Safari and Firefox rendering (Chromium only)']);
+  const notVerified = new Set(['Safari and Firefox rendering (Chromium only)', 'contrast of text while it is hovered, focused or pressed']);
   const add = (rule, severity, location, measured, fix) => findings.push({ rule, severity, location, measured, fix });
 
   const open = async (width, extraCss, { height = 900, colorScheme, noFonts } = {}) => {
@@ -1574,6 +1601,10 @@ async function audit(target, opts = {}) {
       return { reading, colors, sizes, runts, fontTargets };
     });
 
+    // Spec 0046 AX1: the last viewport meta is the one in force.
+    const viewport = await page.evaluate(() => [...document.querySelectorAll('meta[name="viewport" i]')].pop()?.content || '');
+    if (blocksZoom(viewport)) add('MT-VIEWPORT-ZOOM', 'HIGH', 'meta[name=viewport]', `viewport ${viewport}`, 'width=device-width, initial-scale=1');
+
     // Spec 0031 Y3: the body size is the size that sets the most measured lines; a lead paragraph
     // set 15% or more above it is display-like and sets tighter, so the leading floor skips it.
     const linesAtSize = new Map();
@@ -1640,9 +1671,9 @@ async function audit(target, opts = {}) {
     return pairs;
     };
     // Spec 0013: the fix names the nearest passing text colour, same hue, from contrast-fix.js.
-    const contrastFix = ({ text, ground, need }) => {
+    const contrastFix = ({ c, text, ground, need }) => {
       const near = nearestPassing({ text, ground, ratio: need });
-      if (near.color) return `color: ${near.color} reaches ${near.ratio}:1 here, the nearest text colour of the same hue (scripts/contrast-fix.js)`;
+      if (near.color) return `${c.drawn ? 'fill' : 'color'}: ${near.color} reaches ${near.ratio}:1 here, the nearest text colour of the same hue (scripts/contrast-fix.js)`;
       return `no text colour of this hue reaches ${need}:1 on this ground (best ${near.best}:1): change the ground (scripts/contrast-fix.js --move ground)`;
     };
     // Spec 0029 U4: print the colour the reader sees (transparency and opacity applied), so the pair gives
@@ -1672,6 +1703,9 @@ async function audit(target, opts = {}) {
     const darkFails = contrastFailures(darkColors);
     // All of them: the dark scheme may change the picture and leave the text colour alone.
     await pictures(darkPage, darkColors, ' (dark scheme)');
+    // Spec 0046 AX3: links are judged again only where the dark scheme changes a colour.
+    const shade = (list) => JSON.stringify(list.map((c) => [c.color, c.grounds]));
+    const darkLinks = shade(darkColors) === shade(desk.colors) ? null : (await darkPage.evaluate(bookChecks)).links;
     await darkPage.close();
     const lightPaths = new Set([...lightFails.values()].map(({ c }) => c.path));
     for (const f of darkFails.values()) {
@@ -1679,7 +1713,6 @@ async function audit(target, opts = {}) {
       if (lightPaths.has(c.path)) continue;
       add('MT-CONTRAST', 'HIGH', `${c.path} (dark scheme)`, contrastMeasured(f), contrastFix(f));
     }
-    if (invisible.size) notVerified.add(`contrast of ${invisible.size} text element${invisible.size === 1 ? '' : 's'} still at opacity 0 after scrolling the page (not shown yet, such as a reveal that never fired)`);
     if (desk.sizes.length > 8) add('MT-SIZE-COUNT', 'LOW', 'page at 1280px', `${desk.sizes.length} text sizes: ${desk.sizes.join(', ')}px`, 'a scale of 5 to 8 named sizes');
     for (const r of desk.runts) {
       if (r.lines >= 2 && r.lastWords === 1) add('MT-HEADING-RUNT', 'LOW', `${r.path} at 1280px`, `last of ${r.lines} lines is one word`, 'text-wrap: balance');
@@ -1733,7 +1766,10 @@ async function audit(target, opts = {}) {
       const em = c.size / c.parentSize / c.ratio;
       add('MT-CODE-XHEIGHT', 'LOW', c.path, `x-height ${c.xh.toFixed(1)}px against ${c.parentXh.toFixed(1)}px in the text, ratio ${c.ratio.toFixed(2)}`, `font-size: ${em.toFixed(2)}em (or font-size-adjust: ex-height ${(c.parentXh / c.parentSize).toFixed(3)})`);
     }
-    for (const l of book.links) add('MT-LINK-COLOUR', 'HIGH', l.path, `link ${l.color} is ${l.ratio.toFixed(2)}:1 against the text ${l.text}, with no underline or other cue${l.count > 1 ? ` (${l.count} links styled alike)` : ''}`, 'text-decoration: underline (with text-underline-offset), or a colour 3:1 from the text plus an underline on hover and focus (WCAG 1.4.1, G183)');
+    const linkMeasured = (l) => `link ${l.color} is ${l.ratio.toFixed(2)}:1 against the text ${l.text}, with no underline or other cue${l.count > 1 ? ` (${l.count} links styled alike)` : ''}`;
+    const LINK_FIX = 'text-decoration: underline (with text-underline-offset), or a colour 3:1 from the text plus an underline on hover and focus (WCAG 1.4.1, G183)';
+    for (const l of book.links) add('MT-LINK-COLOUR', 'HIGH', l.path, linkMeasured(l), LINK_FIX);
+    for (const l of (darkLinks || []).filter((d) => !book.links.some((b) => b.path === d.path))) add('MT-LINK-COLOUR', 'HIGH', `${l.path} (dark scheme)`, linkMeasured(l), LINK_FIX);
     if (book.colourLinks) notVerified.add(`hover and focus cue for ${book.colourLinks} link(s) told apart by colour alone (WCAG G183 asks for one; the audit does not hover)`);
     for (const x of book.xfloor) add('MT-SIZE-FLOOR', 'MEDIUM', x.path, `${x.size}px reading text, x-height ${x.xh.toFixed(1)}px (ratio ${x.ratio.toFixed(2)}; house floor 7px)`, `font-size: ${+(8 / x.ratio / 16).toFixed(3)}rem (an 8px x-height), or font-size-adjust: ex-height 0.5`);
     for (const c of book.boxes) add('MT-CODE-BOX', 'LOW', c.path, `inline code boxes overlap by ${c.overlap.toFixed(1)}px across lines`, 'raise the line-height, or trim the vertical padding of inline code');
@@ -1787,6 +1823,13 @@ async function audit(target, opts = {}) {
       shadows: [...document.querySelectorAll('*')].filter((el) => el.shadowRoot && el.shadowRoot.textContent.trim()).length,
       frames: document.querySelectorAll('iframe, frame').length,
     }));
+    // Spec 0046 AX6: words a stylesheet draws are no text nodes, so no check reads them.
+    const drawnText = await page.evaluate(() => [...document.body.querySelectorAll('*')].filter((el) => window.__mt.visible(el) && ['::before', '::after'].some((which) => {
+      const parts = getComputedStyle(el, which).content.replace(/url\("(?:[^"\\]|\\.)*"\)/g, '').match(/"(?:[^"\\]|\\.)*"|counters?\(|\//g) || [];
+      const alt = parts.indexOf('/'); // what follows a slash is alternative text, not drawn
+      return (alt < 0 ? parts : parts.slice(0, alt)).some((p) => p.startsWith('counter') || /[\p{L}\p{N}]/u.test(p));
+    })).length);
+    if (drawnText) notVerified.add(`text the stylesheet draws (::before, ::after) on ${drawnText} element${drawnText === 1 ? '' : 's'}: its contrast, size and wording`);
     if (unseen.shadows) notVerified.add(`text in ${unseen.shadows} shadow root${unseen.shadows === 1 ? '' : 's'} (open shadow DOM is not audited)`);
     if (unseen.frames) notVerified.add(`text in ${unseen.frames} iframe${unseen.frames === 1 ? '' : 's'} (audit the framed page on its own)`);
     const hidden = await page.evaluate(hiddenText);
@@ -1966,7 +2009,10 @@ async function audit(target, opts = {}) {
         loadedBoxes[375] = await p.evaluate(blockBoxes);
         const { small } = await p.evaluate(fieldStyles);
         for (const [size, paths] of byValue(small)) add('MT-FIELD-SIZE', 'LOW', `${listed(paths)} at 375px`, `${size}px text in a form field: Safari on iPhone zooms the page in when a field under 16px takes focus`, 'font-size: 1rem or more on fields, at least on phones');
-        await pictures(p, await p.evaluate(() => window.__mt.colorSamples()), ' at 375px');
+        const narrow = await p.evaluate(() => window.__mt.colorSamples());
+        // Spec 0046 AX2: colours a media query sets, and text only a phone shows.
+        for (const f of contrastFailures(narrow).values()) if (!lightPaths.has(f.c.path)) add('MT-CONTRAST', 'HIGH', `${f.c.path} at 375px`, contrastMeasured(f), contrastFix(f));
+        await pictures(p, narrow, ' at 375px');
       }
       if (r && r.hidden) add('MT-REFLOW', 'HIGH', `${r.culprits.join(', ')} at ${label}`, `text runs ${r.past}px past the ${r.vw}px viewport; hidden overflow keeps the page from scrolling, so it is cut off`, 'max-inline-size instead of fixed widths; let wide content scroll inside its own container');
       else if (r) add('MT-REFLOW', 'HIGH', `${r.culprits.join(', ') || 'page'} at ${label}`, `page is ${r.sw}px wide in a ${r.vw}px viewport`, 'max-inline-size instead of fixed widths; let tables scroll inside a wrapper');
@@ -1985,6 +2031,7 @@ async function audit(target, opts = {}) {
       const widths = [...new Set(b.widths)].sort((x, y) => y - x);
       add('MT-NUM-BREAK', 'MEDIUM', b.path, `"${b.token}" breaks across lines at ${widths.map((w) => `${w}px`).join(', ')}`, 'a no-break space between the number and its unit or currency: U+00A0 (&nbsp;), or U+202F (narrow) before a unit; or white-space: nowrap on the token');
     }
+    if (invisible.size) notVerified.add(`contrast of ${invisible.size} text element${invisible.size === 1 ? '' : 's'} still at opacity 0 after scrolling the page (not shown yet, such as a reveal that never fired)`);
     await fontSwap(open, loadedBoxes, add);
 
     // ---- zoom growth: size in device px at zoom z is z * size at width 1280 / z.

@@ -11,6 +11,13 @@ Each rule carries its kind (`taste.md`): **standard** (WCAG or a spec),
 **measured** (a number the tools take from the page), **convention** or
 **preference**. Thresholds no source gives are house heuristics and say so.
 
+## Contents
+
+- Tables: figures, alignment, rules and wide tables that scroll
+- Labels: capitals and the smallest size
+- Status text and badges: colour, contrast and targets
+- Truncation: what must stay readable
+
 ## Tables
 
 **Number columns use tabular lining figures** (Bringhurst §3.2.1; measured).
@@ -50,8 +57,19 @@ of label and value when scrolling sideways would hide what matters.
 
 **Wide tables scroll inside their own box** (WCAG 1.4.10; standard). A table
 may need two dimensions; the page may not. Wrap it in
-`overflow-x: auto` with a visible scrollbar and a label, so the page reflows
-at 320 CSS px (`MT-REFLOW` reports the table when it does not).
+`overflow-x: auto` with a visible scrollbar, so the page reflows at 320 CSS px
+(`MT-REFLOW` reports the table when it does not). The box must also scroll from
+the keyboard (WCAG 2.1.1). [Chrome](https://developer.chrome.com/blog/keyboard-focusable-scrollers)
+lets the Tab key reach such a box by default, but
+[WebKit’s report](https://bugs.webkit.org/show_bug.cgi?id=277290) for Safari was
+still open in November 2026, so make it focusable, name it and leave its focus
+ring alone. No check covers this:
+
+```html
+<div role="region" aria-labelledby="usage" tabindex="0" style="overflow-x: auto">
+  <table><caption id="usage">Usage by region</caption>…</table>
+</div>
+```
 
 ## Labels
 
@@ -82,6 +100,11 @@ a tinted badge is where contrast fails most in product UI: check the text
 against the badge, not against the page. A badge that carries meaning by its
 fill alone needs 3:1 against its surroundings (1.4.11). `MT-CONTRAST` measures
 every text element, badges included.
+
+**A small label still needs a target to hit** (WCAG 2.5.8; standard). Text
+links and buttons in toolbars, tables and menus need 24 by 24 CSS px, or that
+much room around them; links inside a sentence are exempt. Add padding or
+line height, not type size. Not checked by the tools.
 
 ## Truncation
 
