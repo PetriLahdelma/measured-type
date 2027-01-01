@@ -426,6 +426,7 @@ const PRIMES = 'straight quotes for primes';
 const PRIMES_FIX = 'prime ′ (U+2032) for feet and minutes, double prime ″ (U+2033) for inches and seconds';
 // Spec 0040: a number closed up to a straight double quote. inchMarks says which of them are inches.
 const INCHES = /(?<![\p{L}\d.,/$€£¥])(?:(?:\d+[\s-])?\d+\/\d+|\d+(?:[.,]\d+)?\s?[¼½¾⅐-⅞]?|[¼½¾⅐-⅞])(?<!\s)"/gu;
+const ENDS_QUOTE = /^"[ \t]*(?:[.,;:!?)\]](?!\S*")|\u2029|$)/;
 const TEXT_CHECKS = [
   ['MT-PUNCT', /\b\d+'\s?\d+(?:\.\d+)?"|\d+°\s?\d+'(?:\s?\d+(?:\.\d+)?")?|(?<![\d'])\b\d+'(?=[\s,.;:)]|$)/g, PRIMES, PRIMES_FIX],
   ['MT-PUNCT', INCHES, PRIMES, PRIMES_FIX],
@@ -451,17 +452,26 @@ const TEXT_CHECKS = [
 // Spec 0040 I1, I2: a double quote after a number is an inch mark or the end of a quotation. The marks
 // of a block are read in order: with no quotation open it is an inch mark; with one open it closes the
 // quotation, unless a later mark does. Straight and curly marks nest, so each pair is tracked on its
-// own: the ” of an outer quotation says nothing about a straight one inside it. Returns the index of each inch match.
+// own: the ” of an outer quotation says nothing about a straight one inside it. Returns the index of
+// each inch match.
 function inchMarks(text) {
   const numbers = new Map([...text.matchAll(INCHES)].map((m) => [m.index + m[0].length - 1, m.index]));
   const inches = new Set();
   if (!numbers.size) return inches;
-  const marks = [...text.matchAll(/["“”\u2029]/g)].map(({ 0: mark, index }) => {
+  const marks = [...text.matchAll(/["“”„«»\u2029]/g)].map(({ 0: mark, index }) => {
     if (mark === BLOCK_END) return { index, kind: 'end' };
     if (numbers.has(index)) return { index, kind: 'number' };
-    if (mark !== '"') return { index, kind: mark === '“' ? 'curly-open' : 'curly-close' };
     const before = text[index - 1] ?? ' ';
     const spaced = /\s/.test(text[index + 1] ?? ' ');
+    // “ opens in English and closes in German, ” also opens in Finnish and Swedish: the side the text is
+    // on decides, and the English direction only when both sides are alike.
+    if (mark !== '"') {
+      const opens = /[\s(\[]/.test(before) === spaced ? /[“„«]/.test(mark) : !spaced;
+      return { index, kind: opens ? 'curly-open' : 'curly-close' };
+    }
+    // Nothing left in the block to quote, or punctuation that follows a quotation. An inline tag may
+    // have left space in front of the mark.
+    if (ENDS_QUOTE.test(text.slice(index))) return { index, kind: 'close' };
     if (/[,:]/.test(before)) return { index, kind: spaced ? 'close' : 'open' };
     if (!/[\s(\[{=<>/\-\u2013\u2014]/.test(before)) return { index, kind: 'close' };
     // Space on both sides is where an inline tag stood, and says nothing about the direction.
