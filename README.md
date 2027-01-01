@@ -59,6 +59,19 @@ Nobody notices these one by one. Together they are why a page feels finished.
 Name the skill the first time. After that it loads on its own when you ask
 about how words and numbers sit on a page.
 
+## Without an agent
+
+One command opens a page, measures its type and writes a report in plain
+words: what to refine first, why it matters and what to change. It needs
+[Node](https://nodejs.org) 20 or later and uses the Chrome you already have.
+
+```bash
+npx github:PetriLahdelma/measured-type https://example.com
+```
+
+Prefer to do it yourself? [Tune a page by hand in seven steps](docs/by-hand.md),
+with the CSS to copy.
+
 ## Tuned by measuring
 
 <p>
