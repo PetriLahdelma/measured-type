@@ -739,6 +739,9 @@ spaced periods consistently; primes (′ ″) only for feet, inches and minutes.
 Where a dash is wanted as sentence punctuation, Bringhurst prefers a spaced en
 dash to a closed em dash; a house style that avoids dashes entirely overrides
 both.
+A hyphen joins words (`well-known`) and divides them at the end of a line. It is
+neither dash ([Butterick](https://practicaltypography.com/hyphens-and-dashes.html)),
+so `MT-PUNCT` reports one with a space on each side.
 
 **Apostrophes at the start of a word.** Smart quotes turn the mark the wrong
 way before a shortened word or year: `‘90s`, `‘til`, `rock ‘n’ roll`. It is an
