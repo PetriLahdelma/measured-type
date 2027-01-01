@@ -31,38 +31,37 @@ reason.
 - **Test first.** Add the requirement to a spec in `specs/`, write the test
   named with its ID, watch it fail, then change the code. Run the whole suite
   before you say a change works.
+- **Pin thresholds.** A number that decides a finding gets a test on each side
+  of it.
 - **Never approve what was not computed.** A check that cannot run reports
   under Not verified; it never passes in silence.
+- **No false blocks.** A check that fires on a correct page is a bug. Add that
+  page as a fixture that must stay clean.
+- **Keep the rule catalogue complete.** Every rule ID a script emits is listed
+  with its severity, and every listed rule is emitted (`catalog.test.js`).
+- **SKILL.md has a limit of 2,300 words** (`budget.test.js`). Put detail in
+  `references/` and say in the changelog what you cut to make room.
 - **Do not edit anything under `evals/results/`** except to add a new
   experiment. Do not change a grader after the runs it grades.
-- **Do not touch `.github/brand/`** or the license files.
+- **Do not touch `.github/brand/`** or the license files. `LICENSE` must name
+  every top-level file and folder (`license.test.js`), so if you add one, ask
+  the maintainer to list it.
 - **Claims need evidence.** Every rule, number and statement in SKILL.md and
   `references/` is either measured by a script or cited (Bringhurst section,
   WCAG criterion, specification URL). Paraphrase sources; do not paste them.
 - **Style for prose:** no em dashes, no middle dots, no comma before the "and"
   or "or" that ends a list, British spelling outside code.
 
+## Commits and pull requests
+
+- Record a change users will notice under Unreleased in `CHANGELOG.md`, as
+  Added, Changed or Fixed, with its spec number.
+- Sign off each commit (`git commit -s`).
+- One change per pull request. Fill in the template and paste the last lines
+  of the test output. There is no CI on pull requests.
+- Name everything the change removes.
+
 ## Done means
 
 `npm run gate` passes from the repository root with nothing skipped that was
 not skipped before, and the change, its spec and its tests are in one commit.
-
-<!-- LLM-WIKI:START -->
-## Cross-project LLM-wiki
-
-This repo participates in the shared LLM-wiki at `~/SAPDevelop/llm-wiki`.
-
-Read before non-trivial work:
-- Start with a compact project memory packet: `~/SAPDevelop/llm-wiki/wiki/tools/llm-wiki-context.mjs --project "measured-type" --query "<task or topic>"`.
-- For broader retrieval, search adjacent concepts with `~/SAPDevelop/llm-wiki/wiki/tools/qmd-query.sh "measured-type <task or topic>"`.
-- Open relevant pages under `~/SAPDevelop/llm-wiki/wiki` before deciding.
-
-Capture at the end of a task when one of these happened (one capture per trigger):
-- a PR merged with a decision or its reason (`--kind decision`);
-- a problem or gotcha cost more than about 15 minutes (`--kind gotcha`);
-- you saw a pattern that also shows up in another repo (`--kind pattern`);
-- a release, migration or infrastructure change landed (`--kind decision`).
-
-Command: `~/SAPDevelop/llm-wiki/wiki/tools/llm-wiki-capture.mjs --project "measured-type" --kind <kind> --title "<title>" --summary "<what changed and why>"`.
-Never capture secrets, personal data, raw logs or transient TODOs. Do not edit compiled wiki pages from this repo; the wiki's ingest pass files captures into pages.
-<!-- LLM-WIKI:END -->
