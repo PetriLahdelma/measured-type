@@ -20,9 +20,10 @@ figures and punctuation. For Claude Code, Codex and Cursor.
 npx skills add PetriLahdelma/measured-type --skill measured-typography --agent claude-code -g
 ```
 
-<p>
-<img alt="A recipe page set twice in the same typeface, words and colours. Before, a decent page: a bold headline that breaks after for a, straight quotes, typed fractions and amounts in a ragged column. After: a larger, lighter headline in two even lines, a small caps label, curly quotes, real fractions, figures that sit in the sentence and amounts that line up." src="docs/images/recipe-before-after.png" width="100%">
-</p>
+<p><picture>
+  <source media="(max-width: 600px)" srcset="docs/images/recipe-before-after-narrow.png">
+  <img alt="A recipe page set twice in the same typeface, words and colours. Before, a decent page: a bold headline that breaks after “for a”, straight quotes, typed fractions and amounts in a ragged column. After: a larger, lighter headline in two even lines, a small caps label, curly quotes, real fractions, figures that sit in the sentence and amounts that line up." src="docs/images/recipe-before-after.png" width="100%">
+</picture></p>
 
 <sub>Same words, same typeface, same colours. The first was already a decent
 page: the skill’s own audit approves both.
@@ -32,9 +33,10 @@ page: the skill’s own audit approves both.
 
 ## A closer look
 
-<p>
-<img alt="Four details enlarged, before and after. Straight quotes become curly. 12-16 with a hyphen and 2 1/2 become an en dash and a real fraction. 1958 and 30 x 40 become oldstyle figures with a multiplication sign. Amounts in a column align at the end, with units in a column of their own." src="docs/images/recipe-details.png" width="100%">
-</p>
+<p><picture>
+  <source media="(max-width: 600px)" srcset="docs/images/recipe-details-narrow.png">
+  <img alt="Four details enlarged, before and after. Straight quotes become curly. 12-16 with a hyphen and 2 1/2 become an en dash and a real fraction. 1958 and 30 x 40 become oldstyle figures with a multiplication sign. Amounts in a column align at the end, with units in a column of their own." src="docs/images/recipe-details.png" width="100%">
+</picture></p>
 
 Nobody notices these one by one. Together they are why a page feels finished.
 

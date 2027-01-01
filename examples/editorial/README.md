@@ -6,7 +6,7 @@ article set with Measured Type. Each rule in `after.css` names the section it
 follows. Open both files in a browser; `after.css` loads Source Serif 4 from
 `evals/ofl-feature-check/files/fonts/`.
 
-![The same article before and after: 160 against 65 characters per line, heading growth at 200% zoom 1.00× against 2.00×, justified against ragged text, hyphen-minus against true minus, table figures left to the font against declared tabular lining figures.](before-after.png)
+![The same article before and after: 160 against 65 characters per line, heading growth at 200% zoom 1.00× against 2.00×, justified against ragged text, hyphens against true minus signs, table figures left to the font against declared tabular lining figures.](before-after.png)
 
 ## What changed and why
 
