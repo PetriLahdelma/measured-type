@@ -25,7 +25,10 @@ something the reader could not act on.
 - **PA6** A typeface that comes with an operating system, is not declared by the
   page and is missing on this machine goes under Not verified, with the face it
   was measured in. `MT-CONFUSABLE` and `MT-BOLD-SYNTH` do not judge the stand-in.
-  Any other missing typeface is still `MT-FONT-FALLBACK`.
+  Any other missing typeface is still `MT-FONT-FALLBACK`, and so is a web font
+  whose file failed where the machine has a typeface of the same name. When the
+  sample that settles whether a typeface is there cannot be drawn, Not verified
+  says that instead.
 - **PA7** Running text is what a block says itself, 100 characters or more
   without the lists, tables and code inside it. Navigation and entries that are
   only a link are not running text.
@@ -39,3 +42,12 @@ something the reader could not act on.
   one value.
 - **PA14** The browser starts in Chromium’s sandbox, which Playwright leaves
   off. Where the system refuses, as for the root account, it starts as before.
+
+Found while the reviews of pull requests 24 to 29 were checked again:
+
+- **RV1** `page-audit.js --baseline --help` takes `--help` as the name of a
+  custom property and checks the page. Anywhere else it prints the usage.
+- **RV2** The linter reads a page with a Turkish dotted capital (İ) at the right
+  places.
+- **RV3** In a `font` shorthand the slant of `oblique 10deg` is not the size.
+- **RV4** The prose check names “catalogued” and “cataloguing” correctly.

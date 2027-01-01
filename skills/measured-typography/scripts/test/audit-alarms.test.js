@@ -72,8 +72,28 @@ test('PA6 a system typeface this machine lacks is not verified; a web font nobod
   const r = await report(`<p style="font-family:'${missing[0]}', sans-serif">${LONG}</p>`);
   clean(r, 'MT-FONT-FALLBACK', 'MT-CONFUSABLE');
   assert.match(r.notVerified.join(' | '), new RegExp(`how the page looks in ${missing[0]}: this machine does not have it`));
+  // A page that hides the sample leaves the question open, and the report says so.
+  const open = await report(`<main><p style="font-family:'${missing[0]}', sans-serif">${LONG}</p></main>`, 'body > div { display: none !important }');
+  clean(open, 'MT-FONT-FALLBACK');
+  assert.match(open.notVerified.join(' | '), new RegExp(`how the page looks in ${missing[0]}: a sample of it could not be drawn`));
+  assert.doesNotMatch(open.notVerified.join(' | '), /does not have it/);
   assert.equal(of(await report(`<p style="font-family:'Nobody Sans', sans-serif">${LONG}</p>`), 'MT-FONT-FALLBACK').length, 1);
   assert.equal(of(await report(`<p style="font-family:Seravek, sans-serif">${LONG}</p>`, '@font-face { font-family: Seravek; src: url(none.woff2); font-display: swap }'), 'MT-FONT-FALLBACK').length, 1);
+});
+
+test('PA6 a web font whose file fails is a finding where the machine has a typeface of that name', async () => {
+  const p = await browser.newPage();
+  const name = await p.evaluate(() => ['Georgia', 'Liberation Sans', 'DejaVu Sans'].find((f) => {
+    const g = document.createElement('canvas').getContext('2d');
+    const width = (stack) => { g.font = `40px ${stack}`; return g.measureText('Hamburgefonts 12').width; };
+    return width(`"${f}", monospace`) !== width('monospace');
+  }));
+  await p.close();
+  assert.ok(name, 'no known typeface on this machine');
+  const body = `<p style="font-family:'${name}', sans-serif">${LONG}</p>`;
+  const r = await report(body, `@font-face { font-family: "${name}"; src: url(none.woff2); font-display: swap }`);
+  assert.equal(of(r, 'MT-FONT-FALLBACK').length, 1, JSON.stringify(r.findings));
+  clean(await report(body), 'MT-FONT-FALLBACK');
 });
 
 test('PA7 entries of a table of contents are not running text', async () => {

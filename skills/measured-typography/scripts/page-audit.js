@@ -1859,7 +1859,9 @@ async function audit(target, opts = {}) {
         // A web font may load under a name its file does not carry; document.fonts knows it loaded.
         const loaded = [...document.fonts].some((f) => f.family.replace(/^["']|["']$/g, '') === firstName && f.status === 'loaded');
         const declared = [...document.fonts].some((f) => f.family.replace(/^["']|["']$/g, '').toLowerCase() === firstName.toLowerCase());
-        return { i, path: mt.path(el), family, loaded, declared, latin: mt.latin(el) };
+        // Spec 0050 PA6: a web font whose file failed, which Chromium replaces by an installed face of the same name.
+        const failed = !loaded && [...document.fonts].some((f) => f.family.replace(/^["']|["']$/g, '').toLowerCase() === firstName.toLowerCase() && f.status === 'error');
+        return { i, path: mt.path(el), family, loaded, declared, failed, latin: mt.latin(el) };
       });
       return { reading, colors, sizes, runts, fontTargets };
     });
@@ -2003,19 +2005,21 @@ async function audit(target, opts = {}) {
       const named = (name) => fonts.some((f) => norm(f.familyName).startsWith(norm(name)) || norm(f.postScriptName || '').startsWith(norm(name)));
       const stack = t.family.split(',').map((x) => x.trim().replace(/^["']|["']$/g, '')).filter((x) => !GENERIC.test(x));
       // Text in another script drawn by a later family of the same stack is the stack working as meant.
-      const inStack = !t.latin && fonts.every((f) => stack.some((x) => norm(f.familyName).startsWith(norm(x)) || norm(f.postScriptName || '').startsWith(norm(x))));
-      const ok = named(first) || (t.loaded && fonts.some((f) => f.isCustomFont)) || inStack;
+      const inStack = !t.latin && !(t.failed && named(first)) && fonts.every((f) => stack.some((x) => norm(f.familyName).startsWith(norm(x)) || norm(f.postScriptName || '').startsWith(norm(x))));
+      const ok = (named(first) && !t.failed) || (t.loaded && fonts.some((f) => f.isCustomFont)) || inStack;
       if (!ok && !seen.has(first)) {
         seen.add(first);
         // An installed face that only lacks these letters is a finding: Latin letters tell the two apart.
-        const absent = !t.declared && SYSTEM_FACE.test(first)
-          && !norm((await drawnFace(page, { family: `"${first}"`, sample: 'Hamburg', weight: 400, style: 'normal', stretch: 'normal' })) || '').startsWith(norm(first));
-        if (absent) {
-          standIns.add(first);
-          notVerified.add(`how the page looks in ${first}: this machine does not have it, so its text was measured in ${fonts.map((f) => f.familyName).join(', ')}`);
-          continue;
+        if (!t.declared && SYSTEM_FACE.test(first)) {
+          const drawn = await drawnFace(page, { family: `"${first}"`, sample: 'Hamburg', weight: 400, style: 'normal', stretch: 'normal' });
+          if (!drawn || !norm(drawn).startsWith(norm(first))) {
+            standIns.add(first);
+            const why = drawn ? 'this machine does not have it, so its text was measured in' : 'a sample of it could not be drawn, so it is unknown whether this machine has it; its text was measured in';
+            notVerified.add(`how the page looks in ${first}: ${why} ${fonts.map((f) => f.familyName).join(', ')}`);
+            continue;
+          }
         }
-        add('MT-FONT-FALLBACK', 'MEDIUM', t.path, `declared "${first}", rendered ${fonts.map((f) => f.familyName).join(', ')}`, 'check the @font-face src and that the file covers these glyphs');
+        add('MT-FONT-FALLBACK', 'MEDIUM', t.path, `declared "${first}", ${named(first) ? 'whose file did not load, rendered the copy installed here:' : 'rendered'} ${fonts.map((f) => f.familyName).join(', ')}`, 'check the @font-face src and that the file covers these glyphs');
       }
     }
 
@@ -2366,7 +2370,8 @@ async function audit(target, opts = {}) {
 if (require.main === module) {
   const args = process.argv.slice(2);
   const usage = 'usage: page-audit.js <url|file.html> [--open] [--click <selector>]... [--storage-state <file>] [--patience <seconds>] [--baseline 8px|0.5rem|--u] [--baseline-scope .prose] [--baseline-tolerance 0.5px] [--lite] [--json]';
-  if (args.includes('--help') || args.includes('-h')) {
+  // Spec 0050 RV1: --baseline takes the name of a custom property, and --help is one.
+  if (args.some((a, i) => (a === '--help' && args[i - 1] !== '--baseline') || a === '-h')) {
     console.log(usage);
     process.exit(0);
   }

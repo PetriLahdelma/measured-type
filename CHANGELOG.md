@@ -112,6 +112,12 @@ each change has a spec in [`specs/`](specs/).
   Approve (spec 0049). A ref that starts with a hyphen is refused.
 - A file made to slow the linter down is read in well under two seconds instead
   of up to a minute (spec 0049).
+- `MT-FONT-FALLBACK` finds a web font whose file failed on a machine that has a
+  typeface of the same name, where the page looked right (spec 0050).
+- The linter reads pages with a Turkish dotted capital (İ) at the right places
+  and no longer takes `oblique 10deg` in a `font` shorthand for the size (spec
+  0050).
+- `page-audit.js --baseline --help` checks the page again (spec 0050).
 
 ## 1.11.0 (26 December 2026)
 

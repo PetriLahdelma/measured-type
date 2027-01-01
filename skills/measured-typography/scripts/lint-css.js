@@ -282,7 +282,7 @@ function fontShorthand(value) {
     if (fn && !end) return null;
     if (!fn) while (end < value.length && !/[\s/,]/.test(value[end])) end++;
     const token = value.slice(i, end);
-    if (fn || /^[\d.]+(?:[a-z]+|%)$/.test(token)) {
+    if (fn || (/^[\d.]+(?:[a-z]+|%)$/.test(token) && !/(?:deg|grad|rad|turn)$/.test(token))) { // oblique 10deg is no size
       const rest = value.slice(end);
       const lh = /^\s*\/\s*([^\s/]+)\s/.exec(rest);
       return { size: token, lineHeight: lh && !lh[1].includes('(') ? lh[1] : null };
@@ -467,7 +467,7 @@ const blank = (s) => s.replace(/[^\n]/g, ' ');
 const upTo = (source, mark) => source.slice(0, source.lastIndexOf(mark) + mark.length);
 
 function pairs(source, opening, closer) {
-  const lower = source.toLowerCase();
+  const lower = source.replace(/[A-Z]+/g, (s) => s.toLowerCase()); // a Turkish İ grows in toLowerCase, which would shift every place after it
   const found = [];
   const missing = new Set();
   opening.lastIndex = 0;

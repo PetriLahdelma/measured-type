@@ -76,6 +76,14 @@ test('NP3 every JavaScript tool answers --help and -h on standard output with ex
   }
 });
 
+test('RV1 --help after --baseline is the name of a property, and the page is checked', () => {
+  const file = path.join(tmp, 'rv1.html');
+  fs.writeFileSync(file, '<!doctype html><html lang="en"><title>t</title><style>p { font-size: 3vw }</style><p>Text</p></html>');
+  const r = spawnSync(process.execPath, [path.join(SCRIPTS, 'page-audit.js'), file, '--lite', '--baseline', '--help'], { encoding: 'utf8' });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /MT-ZOOM-VW/);
+});
+
 test('NP3 the font scripts answer --help too', { skip: !fontToolsReady() && NO_FONTTOOLS }, () => {
   for (const s of fs.readdirSync(SCRIPTS).filter((f) => f.endsWith('.py'))) {
     const r = spawnSync(PY, [path.join(SCRIPTS, s), '--help'], { encoding: 'utf8' });

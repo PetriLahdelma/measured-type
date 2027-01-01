@@ -145,3 +145,13 @@ test('SL1 SL2 input made to be slow is read in linear time, and what was given u
   assert.match(css(many('className={'), 'jsx').notVerified.join(' '), /too many brackets that never close/);
   assert.doesNotMatch(css('const a = cn("p-1"', 'jsx').notVerified.join(' '), /too many brackets/);
 });
+
+test('RV2 a page with a Turkish dotted capital is read at the right places', () => {
+  const page = (c) => lint([write('html', `<!doctype html><html lang="tr"><title>${c.repeat(60)}</title><style>p { font-size: 14px }</style><p>x</p><style>li { line-height: 20px }</style></html>`)]).findings.map((f) => f.measured);
+  assert.deepEqual(page('\u0130'), page('I'));
+});
+
+test('RV3 the slant of an oblique face is not the size in a font shorthand', () => {
+  assert.deepEqual(rules(css('p { font: oblique 10deg 14px/1.1 serif }')).sort(), ['MT-FONT-PX', 'MT-LH-TIGHT']);
+  assert.deepEqual(rules(css('p { font: oblique 10deg 1rem/1.5 serif }')), []);
+});
