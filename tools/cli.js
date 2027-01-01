@@ -16,7 +16,7 @@ const { pathToFileURL } = require('node:url');
 const { audit } = require('../skills/measured-typography/scripts/page-audit.js');
 const { HEAD, html, summary } = require('./report.js');
 
-const USAGE = 'usage: measured-type <address or file.html> [--out measured-type-report.html]';
+const USAGE = 'usage: measured-type <address or file.html> [--out measured-type-report.html] [--patience seconds]';
 class UsageError extends Error {}
 
 // A path that exists is a file; anything else that looks like a web address is one.
@@ -59,15 +59,25 @@ function checkOut(out) {
   }
 }
 
-async function pictures(browser, url) {
+async function pictures(browser, url, patience) {
   const out = [];
   for (const [width, height] of [[1280, 900], [375, 800]]) {
     const page = await browser.newPage({ viewport: { width, height } });
-    await page.goto(url, { waitUntil: 'load' });
-    await page.evaluate(() => document.fonts.ready);
-    const title = await page.title();
-    const lang = await page.evaluate(() => document.documentElement.lang);
-    out.push({ width, height, title, lang, data: (await page.screenshot({ type: 'jpeg', quality: 70 })).toString('base64') });
+    // Spec 0047 RB3: a file that never arrives does not hold the picture back, and a page that sends the
+    // reader on by script is taken where it leads.
+    await page.goto(url, { waitUntil: 'domcontentloaded' });
+    for (let hops = 0; ; hops++) {
+      try {
+        await page.waitForLoadState('load', { timeout: patience * 1000 }).catch(() => {});
+        await page.evaluate(() => Promise.race([document.fonts.ready.then(() => 0), new Promise((r) => setTimeout(r, 3000, 0))]));
+        const title = await page.title();
+        const lang = await page.evaluate(() => document.documentElement.lang);
+        out.push({ width, height, title, lang, data: (await page.screenshot({ type: 'jpeg', quality: 70 })).toString('base64') });
+        break;
+      } catch (err) {
+        if (hops === 3) throw err;
+      }
+    }
     await page.close();
   }
   return out;
@@ -76,10 +86,15 @@ async function pictures(browser, url) {
 async function main(args) {
   if (args.includes('--help') || args.includes('-h')) { console.log(USAGE); return 0; }
   let out = 'measured-type-report.html';
+  let patience = 15; // seconds to wait for the page's files
   const rest = [];
   for (let i = 0; i < args.length; i++) {
     if (args[i] === '--out') { out = args[++i]; if (!out) throw new UsageError(USAGE); }
     else if (args[i].startsWith('--out=')) out = args[i].slice(6);
+    else if (/^--patience(=|$)/.test(args[i])) {
+      patience = Number(args[i].includes('=') ? args[i].split('=')[1] : args[++i]);
+      if (!(patience > 0)) throw new UsageError('--patience needs a number of seconds, such as 30');
+    }
     else if (args[i].startsWith('-')) throw new UsageError(`unknown option ${args[i]}; ${USAGE}`);
     else rest.push(args[i]);
   }
@@ -89,8 +104,10 @@ async function main(args) {
   const browser = await launch();
   try {
     console.log(`Reading ${url}. This takes up to a minute.\n`);
-    const report = await audit(url, { browser });
-    const shots = await pictures(browser, url);
+    const taken = pictures(browser, url, patience);
+    taken.catch(() => {}); // the audit says what is wrong with a page first, and better
+    const report = await audit(url, { browser, patience });
+    const shots = await taken;
     fs.writeFileSync(out, html(report, { name: shots[0].title.trim() || source(url), lang: shots[0].lang, source: source(url), pictures: shots }));
     console.log(`${summary(report)}\nThe report, with what to change: ${path.resolve(out)}`);
   } finally {

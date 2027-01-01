@@ -41,6 +41,9 @@ each change has a spec in [`specs/`](specs/).
 
 ### Changed
 
+- An audit takes half the time or less, with the same findings (spec 0047). On
+  four cores the tuned recipe went from 4.7 to 2.1 seconds, rubygems.org from
+  15.6 to 5.7 and a page of 26,000 elements from 82 to 40.
 - **A page with no `lang`, or one that is no language tag, is HIGH instead of
   MEDIUM** (`MT-LANG`), because it fails WCAG 3.1.1. The verdict for such a page
   is now Block and the exit code 1 (spec 0046).
@@ -68,6 +71,11 @@ each change has a spec in [`specs/`](specs/).
 
 ### Fixed
 
+- White text on a dark table row is no longer reported as white on white, which
+  blocked the page (spec 0047).
+- A page that waits for a file that never arrives is checked after 15 seconds
+  instead of ending the audit, and `--patience` changes the wait. A page that
+  sends the reader on by script is followed (spec 0047).
 - `MT-PUNCT` reports inches on their own, such as `27"`, in the source lint and
   the rendered audit (spec 0041). Two of them in one line are no longer taken
   for a quotation. A quote that closes after a number, as in `"born in 1990"`,

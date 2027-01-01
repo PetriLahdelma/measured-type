@@ -29,7 +29,8 @@
  * Text the page hides at load is counted under Not verified (spec 0035). --open
  * opens every details, dialog and popover first; --click <selector> (repeatable)
  * clicks what opens the page's own states, such as tabs; --storage-state <file>
- * loads cookies and local storage for a signed-in page.
+ * loads cookies and local storage for a signed-in page. --patience <seconds>
+ * sets how long to wait for the page's files (15 by default, spec 0047).
  *
  * Exit code 1 when a HIGH finding remains (verdict Block), 0 otherwise.
  * Requires Playwright: npm install && npx playwright install chromium.
@@ -37,6 +38,7 @@
  * stylesheets instead and lists every rendered check under Not verified.
  */
 
+const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { measureLines, leadingFloor } = require('./measure-line.js');
@@ -117,6 +119,11 @@ function pageHelpers() {
     },
     // Any colour the browser computes (oklch, lab, color()) as rgba(), via a 1x1 canvas; null if unreadable.
     rgba(str) {
+      const known = (window.__mt._rgba ||= new Map());
+      if (!known.has(str)) known.set(str, window.__mt.readColor(str));
+      return known.get(str);
+    },
+    readColor(str) {
       const mt = window.__mt;
       const plain = /^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(str);
       if (plain) {
@@ -154,6 +161,7 @@ function pageHelpers() {
       const shown = [...mt.textElements().map((el) => ({ el })), ...mt.fieldText()];
       document.querySelectorAll('[data-mt-pic]').forEach((el) => el.removeAttribute('data-mt-pic'));
       const pictures = mt.pictureElements();
+      mt.painters = null; // spec 0047 SP3: found again for each pass
       const samples = shown.filter(({ el }) => !mt.inactive(el) && !mt.separator(el)).map(({ el, placeholder }, i) => {
         const cs = getComputedStyle(el, placeholder ? '::placeholder' : null);
         // Spec 0046 AX4: a label in a drawing takes its colour from fill, and its size from the drawing's scale.
@@ -371,9 +379,68 @@ function pageHelpers() {
         return window.__mt.stackUnder(el, true);
       }
       const x = box.left + Math.min(box.width / 2, 8);
+      const plain = window.__mt.plainStack(el, x, y);
+      if (plain) return plain;
       const stack = document.elementsFromPoint(x, y);
       const at = stack.findIndex((s) => s === el || el.contains(s));
-      return at === -1 ? null : stack.slice(at).filter((s) => s === el || !el.contains(s));
+      if (at === -1) return null;
+      const below = stack.slice(at).filter((s) => s === el || !el.contains(s));
+      // Spec 0047 SP4: a hit test never returns a table row or row group, though its ground shows under the cells.
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        if (!/^table-(row|(row|header|footer)-group)$/.test(getComputedStyle(p).display) || below.includes(p)) continue;
+        const under = below.findIndex((s) => s.contains(p));
+        if (under > 0) below.splice(under, 0, p);
+      }
+      return below;
+    },
+    // Spec 0047 SP3: hit testing a long page takes over a millisecond for each text element. Where nothing
+    // but the element's own ancestors paints at the point, they are the stack, and no hit test is needed.
+    // Null, for a hit test, where another element paints there, where an ancestor does not reach the point
+    // (it may clip the text away) and where a negative z-index can put a child under its parent.
+    plainStack(el, x, y) {
+      const mt = window.__mt;
+      const at = mt.painters ||= mt.findPainters();
+      if (at.reordered || el.ownerSVGElement || at.sticky.some((p) => !p.contains(el) && mt.holds(p, x, y, 1))) return null;
+      const over = ([p, left, top, right, bottom], px, py) => left - 1 <= px && px <= right + 1 && top - 1 <= py && py <= bottom + 1 && !p.contains(el);
+      if (at.fixed.some((box) => over(box, x, y))) return null;
+      const [px, py] = [x + scrollX, y + scrollY];
+      if ((at.bands.get(Math.floor(py / 200)) || []).some((box) => over(box, px, py))) return null;
+      const stack = [el];
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        if (!mt.holds(p, x, y)) return null;
+        stack.push(p);
+      }
+      return stack;
+    },
+    // Whether a box of the element is at the point, or within `by` px of it: a hit test rounds to whole pixels.
+    holds(el, x, y, by = 0) { return [...el.getClientRects()].some((r) => r.left - by <= x && x <= r.right + by && r.top - by <= y && y <= r.bottom + by); },
+    // Every element that paints a ground or a picture, with its boxes in page px, by the 200px
+    // bands of the page they reach into.
+    // Those in a fixed box stay where they are in the window, and those in a sticky one have to be looked up.
+    findPainters() {
+      const mt = window.__mt;
+      const out = { reordered: false, fixed: [], sticky: [], bands: new Map() };
+      const pinned = new Map();
+      for (const el of document.body.querySelectorAll('*')) {
+        const s = getComputedStyle(el);
+        if (parseInt(s.zIndex, 10) < 0) out.reordered = true;
+        const pin = s.position === 'sticky' ? 'sticky' : pinned.get(el.parentElement) || (s.position === 'fixed' ? 'fixed' : null);
+        if (pin) pinned.set(el, pin);
+        const bg = s.backgroundColor;
+        const paints = s.backgroundImage !== 'none' || (bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent')
+          || /^(IMG|VIDEO|CANVAS|OBJECT|EMBED|IFRAME|svg)$/.test(el.tagName) || mt.pseudoLayers(el).length > 0;
+        if (!paints) continue;
+        if (pin === 'sticky') { out.sticky.push(el); continue; }
+        if (pin) { for (const r of el.getClientRects()) out.fixed.push([el, r.left, r.top, r.right, r.bottom]); continue; }
+        for (const r of el.getClientRects()) {
+          const [top, bottom] = [r.top + scrollY, r.bottom + scrollY];
+          for (let b = Math.floor((top - 1) / 200); b <= Math.floor((bottom + 1) / 200); b++) {
+            if (!out.bands.has(b)) out.bands.set(b, []);
+            out.bands.get(b).push([el, r.left + scrollX, top, r.right + scrollX, bottom]);
+          }
+        }
+      }
+      return out;
     },
     // Spec 0029 U7: the ::after and ::before layers of an element that cover its box, as painted grounds
     // ({ bg } or { image: true }), topmost first.
@@ -962,6 +1029,14 @@ function baselines({ unit, scope }) {
   return { px, blocks: blocks.map((el) => ({ path: mt.path(el), first: at(el, false), last: at(el, true), lineHeight: getComputedStyle(el).lineHeight })) };
 }
 
+// The size of every text element, for the zoom growth check, which pairs them across three loads.
+function textSizes() {
+  const reading = new Set(window.__mt.reading());
+  return [...document.body.querySelectorAll('*')]
+    .filter((el) => window.__mt.directText(el) && !['SCRIPT', 'STYLE', 'NOSCRIPT'].includes(el.tagName))
+    .map((el) => ({ path: window.__mt.path(el), heading: /^H[1-6]$/.test(el.tagName), reading: reading.has(el), size: parseFloat(getComputedStyle(el).fontSize) }));
+}
+
 // Spec 0020. The origin is the offset most first baselines share; distances
 // wrap around the grid, so -0.5px and 7.5px on an 8px grid are the same place.
 function gridDrift({ px, blocks }, tolerance = 1) {
@@ -1486,6 +1561,11 @@ function openStates() {
   for (const h of document.querySelectorAll('[hidden="until-found"]')) h.removeAttribute('hidden');
 }
 
+// Pages open at once while an audit prepares its loads (spec 0047 SP1).
+const LANES = Math.max(1, Math.min(4, (os.availableParallelism ? os.availableParallelism() : os.cpus().length) - 1));
+// What Playwright says when the page under a script goes away to another address.
+const MOVED = /Execution context was destroyed|Cannot find context|navigating and changing the content|frame was detached/i;
+
 const needsInstall = (err) => /Cannot find module 'playwright'|MT_NO_PLAYWRIGHT|Executable doesn't exist|playwright install/i.test(String(err && err.message));
 
 async function audit(target, opts = {}) {
@@ -1495,6 +1575,7 @@ async function audit(target, opts = {}) {
   if (opts.baselineTolerance !== undefined && !(/^(\d*\.?\d+)px$/.test(opts.baselineTolerance) && parseFloat(opts.baselineTolerance) > 0)) {
     throw new Error(`--baseline-tolerance must be a positive length in px, such as 0.5px; got ${opts.baselineTolerance}`);
   }
+  if (opts.patience !== undefined && !(Number(opts.patience) > 0)) throw new Error(`--patience needs a number of seconds, such as 30; got ${opts.patience || 'nothing'}`);
   if (opts.lite) return liteAudit(target);
   // Spec 0035 HS5: a storage state is read before the browser starts, so a bad path fails at once.
   let storageState;
@@ -1507,6 +1588,7 @@ async function audit(target, opts = {}) {
   }
   const clicks = [].concat(opts.click || []);
   let firstPage = true;
+  let left = false; // a page went to another address after it had settled
   const url = /^[a-z]+:\/\//i.test(target) ? target : pathToFileURL(path.resolve(target)).href;
   const own = !opts.browser;
   const browser = opts.browser || (await loadPlaywright().chromium.launch());
@@ -1514,7 +1596,49 @@ async function audit(target, opts = {}) {
   const notVerified = new Set(['Safari and Firefox rendering (Chromium only)', 'contrast of text while it is hovered, focused or pressed']);
   const add = (rule, severity, location, measured, fix) => findings.push({ rule, severity, location, measured, fix });
 
-  const open = async (width, extraCss, { height = 900, colorScheme, noFonts } = {}) => {
+  // Spec 0047 SP1: the audit loads the page many times, and most of a load is waiting. The loads it will
+  // need are prepared ahead, at most LANES of them open at once, and open() hands each one over when its
+  // turn comes, so the checks run in the same order, on the same pages, as when nothing is prepared.
+  const plan = [];
+  const ready = [];
+  let held = 0;
+  const keyOf = (width, css, options = {}) => JSON.stringify([width, css || null, Object.entries(options).sort()]);
+  const prepare = () => {
+    while (plan.length && held < (opts.lanes ?? LANES)) {
+      const args = plan.shift();
+      held++;
+      const page = load(...args);
+      page.catch(() => {}); // reported by the open() that asks for it
+      ready.push({ key: keyOf(...args), page });
+    }
+  };
+  const open = async (width, css, options) => {
+    const at = ready.findIndex((x) => x.key === keyOf(width, css, options));
+    if (at !== -1) {
+      const [{ page }] = ready.splice(at, 1);
+      try { return await page; } finally { held--; prepare(); }
+    }
+    const planned = plan.findIndex((x) => keyOf(...x) === keyOf(width, css, options));
+    if (planned !== -1) plan.splice(planned, 1);
+    return load(width, css, options);
+  };
+  // Spec 0047 RB1: a file that never arrives (an advertisement, a tracker) holds the load event back for
+  // good. The page is audited as it stands then, and the report says so.
+  let patience = (opts.patience === undefined ? 15 : Number(opts.patience)) * 1000;
+  const settle = async (page) => {
+    try {
+      await page.waitForLoadState('load', { timeout: patience });
+    } catch (err) {
+      if (!/Timeout/.test(err.message)) throw err;
+      patience = Math.min(patience, 3000); // the other loads wait for the same file
+      notVerified.add('files the page was still waiting for when the audit stopped waiting: the page was checked without them');
+    }
+    const fonts = await page.evaluate((ms) => Promise.race([document.fonts.ready.then(() => true), new Promise((r) => setTimeout(r, ms, false))]), patience);
+    if (!fonts) notVerified.add('web fonts that were still loading when the audit stopped waiting: their text was checked in its fallback');
+  };
+  const load = async (width, extraCss, { height = 900, colorScheme, noFonts } = {}) => {
+    const strict = firstPage;
+    firstPage = false;
     // Spec 0024 V3: the audit injects its helpers as a script tag and its overrides as style tags,
     // which a strict Content-Security-Policy blocks. Bypassing it changes nothing the reader sees.
     // Every page the audit opens comes through here, each in its own context.
@@ -1525,16 +1649,36 @@ async function audit(target, opts = {}) {
     page.on('requestfailed', () => inflight--);
     // Spec 0022 F3: with every font request refused, the page shows its fallback for good.
     if (noFonts) await page.route('**/*', (r) => (r.request().resourceType() === 'font' ? r.abort() : r.continue()));
-    const response = await page.goto(url, { waitUntil: 'load' });
     // Spec 0025 R2: an error response is not the page asked for; auditing it would approve nothing.
-    if (response && response.status() >= 400) {
+    let status = 0;
+    let settled = false;
+    const refuse = async () => {
+      if (status < 400) return;
       await page.close();
-      throw new Error(`${url} answered ${response.status()}: nothing was audited (an error response, not the page asked for)`);
+      throw new Error(`${url} answered ${status}: nothing was audited (an error response, not the page asked for)`);
+    };
+    const response = await page.goto(url, { waitUntil: 'domcontentloaded' }).catch((err) => {
+      throw /Timeout/.test(err.message) ? new Error(`${url} did not arrive within 30 seconds: nothing was audited`) : err;
+    });
+    if (response) status = response.status();
+    await refuse();
+    page.on('response', (r) => { if (r.request().isNavigationRequest() && r.frame() === page.mainFrame()) { status = r.status(); left = settled; } });
+    // Spec 0047 RB2: a page may send the reader on by script once it has loaded (a language picker, a check
+    // for robots). Each time it does, the page it leads to is the one to wait for.
+    for (let hops = 0; ; hops++) {
+      try {
+        await settle(page);
+        await revealAll(page);
+        break;
+      } catch (err) {
+        if (hops === 3 || !MOVED.test(err.message)) throw err;
+        await page.waitForLoadState('domcontentloaded');
+      }
     }
-    await page.evaluate(() => document.fonts.ready);
+    await refuse();
+    settled = true;
+    if (strict) prepare();
     // Spec 0035 HS3, HS4: open the states asked for, then let what they start settle.
-    const strict = firstPage;
-    firstPage = false;
     if (opts.open) await page.evaluate(openStates);
     for (const selector of clicks) {
       let n;
@@ -1554,7 +1698,7 @@ async function audit(target, opts = {}) {
         quiet = inflight > 0 ? 0 : quiet + 1;
       }
     }
-    await revealAll(page);
+    if (opts.open || clicks.length) await revealAll(page);
     if (extraCss) await page.addStyleTag({ content: extraCss });
     await page.evaluate(pageHelpers);
     await page.addScriptTag({ content: measureLines.toString() });
@@ -1563,6 +1707,7 @@ async function audit(target, opts = {}) {
 
   try {
     // ---- desktop: measure, size floor, justify, contrast, size count, runts, fonts
+    plan.push([1280, null, { colorScheme: 'dark' }], [640, null, { height: 450 }], [1280], [320], [375], [768], [256, null, { height: 180 }]);
     const page = await open(1280);
     const desk = await page.evaluate(() => {
       const mt = window.__mt;
@@ -1610,6 +1755,10 @@ async function audit(target, opts = {}) {
     // Spec 0046 AX1: the last viewport meta is the one in force.
     const viewport = await page.evaluate(() => [...document.querySelectorAll('meta[name="viewport" i]')].pop()?.content || '');
     if (blocksZoom(viewport)) add('MT-VIEWPORT-ZOOM', 'HIGH', 'meta[name=viewport]', `viewport ${viewport}`, 'width=device-width, initial-scale=1');
+    const sizes1280 = await page.evaluate(textSizes);
+    // Spec 0047 SP2: without a web font there is no fallback to compare, and two loads fewer.
+    const webFonts = await page.evaluate(() => document.fonts.size > 0);
+    if (webFonts) plan.push([1280, null, { noFonts: true }], [375, null, { noFonts: true }]);
 
     // Spec 0031 Y3: the body size is the size that sets the most measured lines; a lead paragraph
     // set 15% or more above it is display-like and sets tighter, so the leading floor skips it.
@@ -1728,7 +1877,7 @@ async function audit(target, opts = {}) {
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('DOM.enable');
     await cdp.send('CSS.enable');
-    const { root } = await cdp.send('DOM.getDocument', { depth: -1 });
+    const { root } = await cdp.send('DOM.getDocument', { depth: 1 }); // the whole tree of a long page takes seconds to send
     const seen = new Set();
     for (const t of desk.fontTargets) {
       const first = t.family.split(',')[0].trim().replace(/^["']|["']$/g, '');
@@ -1754,9 +1903,8 @@ async function audit(target, opts = {}) {
       .filter((el) => !el.closest('code, pre, kbd, samp, tt') && !/monospace/.test(getComputedStyle(el).fontFamily))
       .slice(0, 300).map((el, i) => el.setAttribute('data-mt-t', i)).length);
     const glyphs = new Map();
-    const { root: root2 } = await cdp.send('DOM.getDocument', { depth: -1 });
     for (let i = 0; i < textCount; i++) {
-      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root2.nodeId, selector: `[data-mt-t="${i}"]` });
+      const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: `[data-mt-t="${i}"]` });
       if (!nodeId) continue;
       const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
       for (const f of fonts) {
@@ -1801,8 +1949,7 @@ async function audit(target, opts = {}) {
     const product = await page.evaluate(productChecks);
     const renderedFace = async (selector) => {
       try {
-        const { root: doc } = await cdp.send('DOM.getDocument', { depth: -1 });
-        const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: doc.nodeId, selector });
+        const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
         if (!nodeId) return null;
         const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
         return fonts.sort((a, b) => b.glyphCount - a.glyphCount)[0]?.familyName || null;
@@ -1870,6 +2017,7 @@ async function audit(target, opts = {}) {
     }
     await page.close();
     const zoomed = await open(640, null, { height: 450 });
+    const sizes640 = await zoomed.evaluate(textSizes);
     const known = new Set(cutAt1280.map((t) => t.path));
     for (const t of await zoomed.evaluate(truncatedText)) {
       if (!known.has(t.path)) add('MT-TRUNCATE', 'HIGH', t.path, `"${t.text}" fits at 1280px but is cut at 200% zoom: content lost to zoom (WCAG 1.4.4)`, 'let it wrap at narrow widths instead of truncating');
@@ -2038,23 +2186,12 @@ async function audit(target, opts = {}) {
       add('MT-NUM-BREAK', 'MEDIUM', b.path, `"${b.token}" breaks across lines at ${widths.map((w) => `${w}px`).join(', ')}`, 'a no-break space between the number and its unit or currency: U+00A0 (&nbsp;), or U+202F (narrow) before a unit; or white-space: nowrap on the token');
     }
     if (invisible.size) notVerified.add(`contrast of ${invisible.size} text element${invisible.size === 1 ? '' : 's'} still at opacity 0 after scrolling the page (not shown yet, such as a reveal that never fired)`);
-    await fontSwap(open, loadedBoxes, add);
+    if (webFonts) await fontSwap(open, loadedBoxes, add);
 
     // ---- zoom growth: size in device px at zoom z is z * size at width 1280 / z.
     // Every text element must reach 2× by 500% (MT-ZOOM-VW); headings also get the 1.6× house bar.
     // Elements are paired across the three loads by path and occurrence, not by
     // position: a page that adds or drops elements by width shifts every index.
-    const textSizes = async (width) => {
-      const p = await open(width, null, { height: Math.round((900 * width) / 1280) });
-      const s = await p.evaluate(() => {
-        const reading = new Set(window.__mt.reading());
-        return [...document.body.querySelectorAll('*')]
-          .filter((el) => window.__mt.directText(el) && !['SCRIPT', 'STYLE', 'NOSCRIPT'].includes(el.tagName))
-          .map((el) => ({ path: window.__mt.path(el), heading: /^H[1-6]$/.test(el.tagName), reading: reading.has(el), size: parseFloat(getComputedStyle(el).fontSize) }));
-      });
-      await p.close();
-      return s;
-    };
     const keyed = (list) => {
       const seen = new Map();
       return new Map(list.map((t) => {
@@ -2063,7 +2200,9 @@ async function audit(target, opts = {}) {
         return [`${t.path}#${n}`, t];
       }));
     };
-    const [z1, z2, z5] = [keyed(await textSizes(1280)), keyed(await textSizes(640)), keyed(await textSizes(256))];
+    const narrowest = await open(256, null, { height: 180 });
+    const [z1, z2, z5] = [keyed(sizes1280), keyed(sizes640), keyed(await narrowest.evaluate(textSizes))];
+    await narrowest.close();
     const zoomSeen = new Set();
     let unmatched = 0;
     z1.forEach((t, key) => {
@@ -2082,7 +2221,13 @@ async function audit(target, opts = {}) {
       }
     });
     if (unmatched) notVerified.add(`zoom growth of ${unmatched} text element${unmatched === 1 ? '' : 's'} the page shows only at some widths`);
+  } catch (err) {
+    // Spec 0047 RB2: the page went to another address in the middle of a check.
+    if (left || MOVED.test(err.message)) throw new Error(`${url} reloaded or went to another address while it was being checked: nothing was audited`);
+    throw err;
   } finally {
+    plan.length = 0;
+    await Promise.all(ready.map(({ page }) => page.then((p) => p.close()).catch(() => {})));
     if (own) await browser.close();
   }
 
@@ -2092,12 +2237,12 @@ async function audit(target, opts = {}) {
 
 if (require.main === module) {
   const args = process.argv.slice(2);
-  const usage = 'usage: page-audit.js <url|file.html> [--open] [--click <selector>]... [--storage-state <file>] [--baseline 8px|0.5rem|--u] [--baseline-scope .prose] [--baseline-tolerance 0.5px] [--lite] [--json]';
+  const usage = 'usage: page-audit.js <url|file.html> [--open] [--click <selector>]... [--storage-state <file>] [--patience <seconds>] [--baseline 8px|0.5rem|--u] [--baseline-scope .prose] [--baseline-tolerance 0.5px] [--lite] [--json]';
   if (args.includes('--help') || args.includes('-h')) {
     console.log(usage);
     process.exit(0);
   }
-  const valued = { '--baseline': 'baseline', '--baseline-scope': 'baselineScope', '--baseline-tolerance': 'baselineTolerance', '--storage-state': 'storageState' };
+  const valued = { '--baseline': 'baseline', '--baseline-scope': 'baselineScope', '--baseline-tolerance': 'baselineTolerance', '--storage-state': 'storageState', '--patience': 'patience' };
   const opts = { lite: false, click: [] };
   const rest = [];
   for (let i = 0; i < args.length; i++) {
@@ -2144,4 +2289,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { audit, gridDrift, loadPlaywright, needsInstall, revealAll };
+module.exports = { audit, pageHelpers, gridDrift, loadPlaywright, needsInstall, revealAll };

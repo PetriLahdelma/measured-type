@@ -149,3 +149,23 @@ test('CL1 the summary counts places and says when there is nothing', () => {
   assert.match(summary({ findings: [f, f] }), /1 thing to refine:\n\nFinishing touches\n {2}- Some quotation marks or apostrophes are not the right ones \(2 places\)/);
   assert.match(summary({ findings: [] }), /nothing to refine/);
 });
+
+test('RB3 a page with a file that never arrives still gets its report and its pictures', async () => {
+  const server = require('node:http').createServer((req, res) => {
+    if (req.url !== '/') return; // /never is left waiting
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end(fs.readFileSync(PAGE, 'utf8').replace('</main>', '<img src="/never" alt=""></main>'));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const child = require('node:child_process').spawn(process.execPath, [CLI, `http://127.0.0.1:${server.address().port}/`, '--out', 'late.html', '--patience', '0.5'], { cwd: tmp, env });
+  let said = '';
+  for (const s of [child.stdout, child.stderr]) s.on('data', (d) => { said += d; });
+  const status = await new Promise((r) => child.on('exit', r));
+  server.closeAllConnections();
+  server.close();
+  assert.equal(status, 0, said);
+  const report = fs.readFileSync(path.join(tmp, 'late.html'), 'utf8');
+  assert.match(report, /still waiting for/);
+  assert.equal(report.match(/data:image\/jpeg;base64,/g).length, 2);
+  assert.match(run('page.html', '--patience', 'soon').stderr, /--patience needs a number of seconds/);
+});
