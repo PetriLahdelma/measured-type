@@ -44,12 +44,17 @@ test('I2 a quote that closes a quotation after a number is not an inch mark', ()
     '<p>"<em>Born</em> in 1990", he said.</p>',
     '<p>"<em>Born</em>" and ("the class of 1990").</p>',
     '<p>“Born in 1990", he said.</p>',
+    '<p>“He called it "1990", then.”</p>',
+    '<p>"<label>Born</label> in 1990", he said.</p>',
     '<p>"27" is a number and "the new 27" a name.</p>',
     '<p>sizes = ["24","27"] and {"size":"27"}</p>',
     '<p>The model A4" and the price "$27"</p>',
     '<p><code>27"</code></p><img alt="27" src="a.png">',
   ]) assert.deepEqual(inches(body), [], body);
   assert.deepEqual(inches('<p>"A 27" screen", he said, "from 1990".</p>'), ['27"']);
+  assert.deepEqual(inches('<p>“The "class of 1990" met a 27" screen.”</p>'), ['27"']);
+  assert.deepEqual(inches('<p>"A 27" “big” screen", he said.</p>'), ['27"']);
+  assert.ok(lintBody('<p>It is "<label>large</label>" today.</p>').some((f) => f.rule === 'MT-QUOTES'), 'an inline label does not split a quotation');
   assert.deepEqual(inches('<p>"The best of 1990" had a 27" screen.</p>'), ['27"']);
 });
 

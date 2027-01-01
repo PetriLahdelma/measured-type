@@ -23,6 +23,7 @@ ends (`"born in 1990"`), so the number alone cannot decide it.
   1990"`, also when the quotation crosses lines or inline elements. Inside an
   open quotation the mark is an inch mark only when another mark closes the
   quotation later (`"a 27" screen"`). When it can be read either way, as in
-  `"the new 27"`, it is taken as the closing quote.
+  `"the new 27"`, it is taken as the closing quote. A straight quotation inside
+  a curly one is read on its own (`“He called it "1990", then.”`).
 - **I3** Each block of text is read on its own, so a quote left open in one
   paragraph or cell does not hide an inch mark in the next.

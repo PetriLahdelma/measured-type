@@ -418,7 +418,7 @@ const languageTagFix = (value) => (/^[a-z]{2,3}_[a-z]{2}$/i.test(value)
   : 'a BCP 47 tag such as en, fi or sv-FI');
 
 const BLOCK_END = '\u2029';
-const BLOCK_TAG = /^<\/?(?:address|article|aside|blockquote|body|button|caption|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|label|legend|li|main|nav|ol|option|p|section|select|summary|table|tbody|td|tfoot|th|thead|title|tr|ul)\b/i;
+const BLOCK_TAG = /^<\/?(?:address|article|aside|blockquote|body|button|caption|dd|details|dialog|div|dl|dt|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|legend|li|main|nav|ol|option|p|section|select|summary|table|tbody|td|tfoot|th|thead|title|tr|ul)\b/i;
 
 // Plain-text punctuation, shared by the HTML lint and the rendered pass in page-audit.js (spec 0022
 // P1, P2). Primes go first and are masked, so the double prime of 5'11" cannot open a quote pair.
@@ -450,7 +450,8 @@ const TEXT_CHECKS = [
 
 // Spec 0040 I1, I2: a double quote after a number is an inch mark or the end of a quotation. The marks
 // of a block are read in order: with no quotation open it is an inch mark; with one open it closes the
-// quotation, unless a later mark does. Returns the index of each inch match.
+// quotation, unless a later mark does. Straight and curly marks nest, so each pair is tracked on its
+// own: the ” of an outer quotation says nothing about a straight one inside it. Returns the index of each inch match.
 function inchMarks(text) {
   const numbers = new Map([...text.matchAll(INCHES)].map((m) => [m.index + m[0].length - 1, m.index]));
   const inches = new Set();
@@ -458,7 +459,7 @@ function inchMarks(text) {
   const marks = [...text.matchAll(/["“”\u2029]/g)].map(({ 0: mark, index }) => {
     if (mark === BLOCK_END) return { index, kind: 'end' };
     if (numbers.has(index)) return { index, kind: 'number' };
-    if (mark !== '"') return { index, kind: mark === '“' ? 'open' : 'close' };
+    if (mark !== '"') return { index, kind: mark === '“' ? 'curly-open' : 'curly-close' };
     const before = text[index - 1] ?? ' ';
     const spaced = /\s/.test(text[index + 1] ?? ' ');
     if (/[,:]/.test(before)) return { index, kind: spaced ? 'close' : 'open' };
@@ -466,12 +467,21 @@ function inchMarks(text) {
     // Space on both sides is where an inline tag stood, and says nothing about the direction.
     return { index, kind: spaced ? 'either' : 'open' };
   });
-  let open = false;
+  let straight = false;
+  let curly = false;
   marks.forEach(({ index, kind }, i) => {
-    if (kind === 'number') {
-      if (open && marks.slice(i + 1).find((m) => m.kind !== 'number')?.kind !== 'close') open = false;
-      else inches.add(numbers.get(index));
-    } else open = kind === 'open' || (kind === 'either' && !open);
+    if (kind === 'end') straight = curly = false;
+    else if (kind === 'number') {
+      const closer = straight ? /^close$/ : /close$/;
+      const passed = straight ? /^(number|curly-)/ : /^number$/;
+      const later = straight || curly ? marks.slice(i + 1).find((m) => !passed.test(m.kind)) : null;
+      if (!(straight || curly) || (later && closer.test(later.kind))) inches.add(numbers.get(index));
+      else if (straight) straight = false;
+      else curly = false;
+    } else if (kind === 'curly-open') curly = true;
+    else if (kind === 'curly-close') { if (curly) curly = false; else straight = false; }
+    else if (kind === 'close') { if (straight) straight = false; else curly = false; }
+    else straight = kind === 'open' || !straight;
   });
   return inches;
 }
