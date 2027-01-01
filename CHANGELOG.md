@@ -12,6 +12,15 @@ each change has a spec in [`specs/`](specs/).
   `references/design-system.md` covers finding the file that decides the type,
   which layer each decision belongs in and comparing the pages that inherit a
   change.
+- The audit measures text over pictures word by word, at 1280 and 375px and in
+  the dark scheme, and checks the contrast of what a form field shows (spec
+  0042). A page that passed in 1.11.0 can have new `MT-CONTRAST` findings.
+- `MT-FIELD-SIZE`, `MT-FIELD-FONT` and `MT-NOTE-LEADING`, all LOW (spec 0042):
+  small fields on a phone, controls left in the browser's own typeface and
+  note markers that push lines apart.
+- A command for people without an agent (spec 0043):
+  `npx github:PetriLahdelma/measured-type <address or file>` writes a report in
+  plain words. `docs/by-hand.md` gives the seven fine-tune passes to a person.
 
 ### Changed
 
