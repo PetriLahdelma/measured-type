@@ -139,7 +139,7 @@ Static rules come from `scripts/lint-css.js`; rendered rules from
 | MT-WIDTH-PX | MEDIUM | Fixed `width` in `px` on a text container | WCAG 1.4.10, §2.1.2 |
 | MT-FONT-PX | MEDIUM | Body or paragraph `font-size` in `px` | §3.1.1 |
 | MT-FONT-FALLBACK | MEDIUM | Rendered face is not the first family declared: the web font failed or lacks glyphs. A web font that loaded under another name, and text in another script drawn by a later family of the stack, are exempt. A typeface that comes with an operating system and is not on this machine is listed under Not verified | measured |
-| MT-SIZE-FLOOR | MEDIUM | Reading text below 16px (navigation, lists of links and entries with lists inside them are not reading text); rendered, also Latin reading text of 16px or more with an x-height under 7px (house threshold) | taste (convention) |
+| MT-SIZE-FLOOR | MEDIUM | Reading text below 16px (navigation and lists of links are not reading text, and a list inside an entry does not count towards its length); rendered, also Latin reading text of 16px or more with an x-height under 7px (house threshold) | taste (convention) |
 | MT-SMALLCAPS-SYNTH | MEDIUM | Small caps requested with synthesis allowed: fake small caps if the font lacks `smcp` | §2.1.9, §3.2.2 |
 | MT-ZOOM-RANGE | LOW | Fluid range over 1.4× (MEDIUM over 2.5×, the zoom heuristic) | §3.1.1 |
 | MT-ZOOM-GROWTH | LOW | Heading or reading text grows under 1.6× at 200% zoom on a 1280px window, as a body size stepped up by a media query does (house bar, not WCAG) | §3.1.1 (house) |

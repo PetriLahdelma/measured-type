@@ -27,6 +27,8 @@ test('PA1 words moved out of an icon by text-indent are hidden, and words in a b
   const r = await report(`<h1>Icons</h1><p>${LONG}</p><i class="a">Search this site</i> <i class="b">Close the menu</i> <i class="c">Open the menu</i>`,
     `.a { ${icon} text-indent: calc(100% + 10rem); white-space: nowrap } .b { ${icon} text-indent: -9999px } .c { ${icon} text-indent: -3rem; white-space: nowrap }`);
   clean(r, 'MT-TEXT-SPACING', 'MT-TRUNCATE', 'MT-CONTRAST');
+  const back = await report(`<h1>Back</h1><div style="text-indent:-9999px"><p style="text-indent:0;color:#bbb">${LONG}</p></div>`);
+  assert.equal(of(back, 'MT-CONTRAST').length, 1, JSON.stringify(back.findings));
   const cut = await report(`<h1>Cut</h1><p>${LONG}</p><div class="a">Search this site now</div>`, '.a { width: 10rem; height: 1.5em; overflow: hidden; text-indent: 2rem; white-space: nowrap }');
   assert.equal(of(cut, 'MT-TEXT-SPACING').length, 1, JSON.stringify(cut.findings));
 });
@@ -46,20 +48,30 @@ test('PA3 the space above a heading is measured to what the reader sees', async 
 test('PA4 a picture stacked over its label is not an icon out of line', async () => {
   const svg = (style) => `<svg width="16" height="16" style="${style}"><rect width="16" height="16"/></svg>`;
   clean(await report(`<h1>Tabs</h1><div style="text-align:center">${svg('display:block;margin:auto')}<span>Home</span></div><p>${LONG}</p>`), 'MT-ICON-ALIGN');
-  assert.equal(of(await report(`<h1>Tabs</h1><div>${svg('vertical-align:-10px')} <span>Home</span></div><p>${LONG}</p>`), 'MT-ICON-ALIGN').length, 1);
+  for (const off of [-10, -40]) assert.equal(of(await report(`<h1>Tabs</h1><div>${svg(`vertical-align:${off}px`)} <span>Home</span></div><p>${LONG}</p>`), 'MT-ICON-ALIGN').length, 1, `${off}px`);
 });
 
 test('PA5 an icon font in a stylesheet may hide its text while it loads', async () => {
   const face = (name) => `@font-face { font-family: "${name}"; src: url(none.woff2); font-display: block }`;
-  const r = await report(`<p>${LONG}</p>`, face('Font Awesome 6 Free') + face('Body Text'));
-  assert.deepEqual(of(r, 'MT-FONT-DISPLAY').map((f) => f.location.includes('Body Text')), [true], JSON.stringify(r.findings));
+  const r = await report(`<p>${LONG}</p>`, face('Font Awesome 6 Free') + face('Body Text') + face('Lexicon'));
+  assert.deepEqual(of(r, 'MT-FONT-DISPLAY').map((f) => /"(.*?)"/.exec(f.location)[1]), ['Body Text', 'Lexicon'], JSON.stringify(r.findings));
 });
 
 test('PA6 a system typeface this machine lacks is not verified; a web font nobody loads is a finding', async () => {
-  const r = await report(`<p style="font-family:Seravek, sans-serif">${LONG}</p>`);
-  if (!of(r, 'MT-FONT-FALLBACK').length && !/Seravek/.test(r.notVerified.join(' '))) return; // a Mac has it
+  // Whether the machine has a face, asked of the browser and not of the audit: it sets text unlike both generics.
+  const p = await browser.newPage();
+  const has = (face) => p.evaluate((f) => {
+    const g = document.createElement('canvas').getContext('2d');
+    const width = (stack) => { g.font = `40px ${stack}`; return g.measureText('Hamburgefonts 12').width; };
+    return width(`"${f}", monospace`) !== width('monospace') || width(`"${f}", serif`) !== width('serif');
+  }, face);
+  const missing = [];
+  for (const f of ['Seravek', 'Sitka Text', 'Bahnschrift']) if (!(await has(f))) missing.push(f); // no machine has all three
+  await p.close();
+  assert.ok(missing.length);
+  const r = await report(`<p style="font-family:'${missing[0]}', sans-serif">${LONG}</p>`);
   clean(r, 'MT-FONT-FALLBACK', 'MT-CONFUSABLE');
-  assert.match(r.notVerified.join(' | '), /how the page looks in Seravek: this machine does not have it/);
+  assert.match(r.notVerified.join(' | '), new RegExp(`how the page looks in ${missing[0]}: this machine does not have it`));
   assert.equal(of(await report(`<p style="font-family:'Nobody Sans', sans-serif">${LONG}</p>`), 'MT-FONT-FALLBACK').length, 1);
   assert.equal(of(await report(`<p style="font-family:Seravek, sans-serif">${LONG}</p>`, '@font-face { font-family: Seravek; src: url(none.woff2); font-display: swap }'), 'MT-FONT-FALLBACK').length, 1);
 });
@@ -92,9 +104,26 @@ test('PA11 a page that is too wide because of a word names the element that hold
   for (const f of wide) { assert.match(f.location, /p\.address/); assert.match(f.fix, /overflow-wrap/); }
 });
 
-test('PA12 a synthesized bold names the face that drew it', async () => {
-  const r = await report(`<h1 style="font-family:'Nobody Sans', monospace">A heading</h1><p>${LONG}</p>`);
-  for (const f of of(r, 'MT-BOLD-SYNTH')) assert.doesNotMatch(f.measured, /Nobody Sans/);
+test('PA12 a synthesized style names the face that drew it, by the name the stylesheet gives it', async () => {
+  const outfit = require('node:url').pathToFileURL(path.join(__dirname, '../../../../evals/ofl-feature-check/files/fonts/Outfit[wght].ttf')).href;
+  const r = await report(`<h1>A heading</h1><p style="font-family:'Nobody Sans', Loaded, serif">${LONG} <em>Slanted words</em></p>`, `@font-face { font-family: Loaded; src: url("${outfit}"); font-display: swap }`);
+  const [f] = of(r, 'MT-ITALIC-SYNTH');
+  assert.ok(f, JSON.stringify(r.findings));
+  assert.match(f.measured, /italic in Loaded is synthesized/);
+});
+
+test('PA6 an installed system typeface that lacks the letters is still a finding', async () => {
+  const p = await browser.newPage();
+  const face = await p.evaluate(() => ['Liberation Sans', 'Verdana', 'Georgia'].find((f) => {
+    const g = document.createElement('canvas').getContext('2d');
+    const width = (stack) => { g.font = `40px ${stack}`; return g.measureText('Hamburgefonts 12').width; };
+    return width(`"${f}", monospace`) !== width('monospace');
+  }));
+  await p.close();
+  assert.ok(face);
+  const r = await report(`<p style="font-family:'${face}', fantasy">${'ภาษาไทยเป็นภาษาที่มีระดับเสียงของคำแน่นอน'.repeat(4)}</p>`, '', 'th');
+  assert.equal(of(r, 'MT-FONT-FALLBACK').length, 1, JSON.stringify(r));
+  assert.doesNotMatch(r.notVerified.join(' | '), /does not have it/);
 });
 
 test('PA13 ranges in the report have an en dash, and one value is no range', async () => {

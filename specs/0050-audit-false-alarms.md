@@ -33,7 +33,8 @@ something the reader could not act on.
 - **PA10** A word with an underscore between capitals is an identifier.
 - **PA11** When every box fits and the page still scrolls sideways, `MT-REFLOW`
   names the element whose text runs out.
-- **PA12** `MT-BOLD-SYNTH` and `MT-ITALIC-SYNTH` name the face that drew the text.
+- **PA12** `MT-BOLD-SYNTH` and `MT-ITALIC-SYNTH` name the face that drew the text,
+  a web font by the name the stylesheet gives it.
 - **PA13** The report writes its own ranges with an en dash, and one value as
   one value.
 - **PA14** The browser starts in Chromium’s sandbox, which Playwright leaves

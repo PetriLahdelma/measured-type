@@ -70,6 +70,8 @@ test('LA4 an icon font may hide its text while it loads', () => {
     assert.deepEqual(rules(css(face(name, 'font-display: block'))), [], name);
     assert.deepEqual(rules(css(face(name, ''))), [], name);
   }
+  for (const name of ['PrimeIcons', 'Ionicons', 'ElementIcon', 'octicon', '"Brand Icon"']) assert.deepEqual(rules(css(face(name, ''))), [], name);
+  for (const name of ['Lexicon', 'Rubicon', '"Silicon Text"']) assert.deepEqual(rules(css(face(name, ''))), ['MT-FONT-DISPLAY'], name);
   assert.deepEqual(rules(css(face('Inter', 'font-display: block'))), ['MT-FONT-DISPLAY']);
   assert.deepEqual(rules(css(face('"Noto Sans Symbols"', ''))), ['MT-FONT-DISPLAY']);
 });

@@ -324,7 +324,8 @@ function resolveVars(value, vars, depth = 0) {
   return { value: out + value.slice(i), names };
 }
 
-const ICON_FONT = /icon|icomoon|awesome|glyph|fontello|material symbols|feather/i;
+// Lexicon and Rubicon are text faces: "icon" counts as a word of its own, as Icon inside a name, or as "icons".
+const ICON_FONT = { test: (name) => /icons\b|(?<![a-z])icon(?![a-z])|\b(?:octicon|codicon|iconfont)\b|icomoon|awesome|glyph|fontello|material symbols|\bfeather\b/i.test(name) || /[a-z]Icon(?![a-z])/.test(name) };
 
 function lintCss(blocks, file, opts, out) {
   const decls = blocks.flatMap((b) => b.decls);

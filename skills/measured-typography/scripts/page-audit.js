@@ -89,7 +89,7 @@ function pageHelpers() {
         if (window.__mt.clippedAway(s)) return false;
         const r = p.getBoundingClientRect();
         if (r.width <= 1 && r.height <= 1 && /hidden|clip/.test(s.overflow)) return false;
-        if (window.__mt.indentedAway(s, r.width)) return false;
+        if (cs.textIndent !== '0px' && window.__mt.indentedAway(s, r.width)) return false; // a child may set the indent back to 0
       }
       return true;
     },
@@ -755,11 +755,13 @@ function bookChecks() {
     const size = parseFloat(pcs.fontSize);
     const r = icon.getBoundingClientRect();
     if (r.height > 2 * size) continue;
-    // Spec 0050 PA4: an icon above or below its label is stacked, not set on its line.
+    // Spec 0050 PA4: an icon straight above or below its label is stacked, not set on its line. One that
+    // stands beside it is judged however far off it sits.
     const range = document.createRange();
     range.selectNodeContents(text);
     const line = range.getClientRects()[0];
-    if (!line || r.bottom <= line.top + 1 || r.top >= line.bottom - 1) continue;
+    if (!line) continue;
+    if ((r.bottom <= line.top + 1 || r.top >= line.bottom - 1) && r.left < line.right - 1 && r.right > line.left + 1) continue;
     // Wrap the label so the probe sits on its baseline even when the parent is a flex or grid row,
     // where a bare probe would become a flex item of its own.
     const wrap = document.createElement('span');
@@ -1213,8 +1215,20 @@ async function drawnFace(page, c) {
     await cdp.send('CSS.enable');
     const { root } = await cdp.send('DOM.getDocument', { depth: 1 });
     const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#mt-face' });
-    const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
-    return fonts.sort((a, b) => b.glyphCount - a.glyphCount)[0]?.familyName || null;
+    // The list is empty until the sample has been painted.
+    let fonts = [];
+    for (let i = 0; i < 5 && !fonts.length; i++) {
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+      ({ fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId }));
+    }
+    const [face] = fonts.sort((a, b) => b.glyphCount - a.glyphCount);
+    if (!face) return null;
+    // A web font goes by the name the stylesheet gives it, which the file may not carry.
+    return (face.isCustomFont && await page.evaluate((stack) => {
+      const plain = (s) => s.trim().replace(/^["']|["']$/g, '');
+      const loaded = new Set([...document.fonts].filter((f) => f.status === 'loaded').map((f) => plain(f.family)));
+      return stack.split(',').map(plain).find((f) => loaded.has(f));
+    }, c.family)) || face.familyName;
   } catch { return null; } finally {
     await page.evaluate(() => document.getElementById('mt-face')?.remove());
     await cdp.detach();
@@ -1993,7 +2007,10 @@ async function audit(target, opts = {}) {
       const ok = named(first) || (t.loaded && fonts.some((f) => f.isCustomFont)) || inStack;
       if (!ok && !seen.has(first)) {
         seen.add(first);
-        if (!t.declared && SYSTEM_FACE.test(first)) {
+        // An installed face that only lacks these letters is a finding: Latin letters tell the two apart.
+        const absent = !t.declared && SYSTEM_FACE.test(first)
+          && !norm((await drawnFace(page, { family: `"${first}"`, sample: 'Hamburg', weight: 400, style: 'normal', stretch: 'normal' })) || '').startsWith(norm(first));
+        if (absent) {
           standIns.add(first);
           notVerified.add(`how the page looks in ${first}: this machine does not have it, so its text was measured in ${fonts.map((f) => f.familyName).join(', ')}`);
           continue;

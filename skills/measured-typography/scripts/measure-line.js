@@ -331,7 +331,7 @@ async function main() {
     : result.avgCharsPerLine > 75 ? 'long (over 75)'
     : 'inside 45-75';
   console.log(`${result.selector} at ${width}px, zoom ${zoom}: ${result.avgCharsPerLine} chars/line (${verdict})`);
-  console.log(`  range ${result.minCharsPerLine}–${result.maxCharsPerLine} over ${result.fullLines} full lines in ${result.paragraphsWithFullLines} paragraphs`);
+  console.log(`  ${result.minCharsPerLine === result.maxCharsPerLine ? `every line ${result.minCharsPerLine}` : `range ${result.minCharsPerLine}–${result.maxCharsPerLine}`} over ${result.fullLines} full lines in ${result.paragraphsWithFullLines} paragraphs`);
   // Spec 0025 R7: with mixed sizes, say which size the figures use and which others the selector matched.
   const sizesNote = result.mixedSizes
     ? ` (${result.elements} elements at ${result.fontSizes.map((s) => `${s}px`).join(', ')}; the figures use the ${result.fontSizePx}px ones, which set most lines)`
