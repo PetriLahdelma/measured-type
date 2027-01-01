@@ -1,4 +1,4 @@
-// Spec 0040: inches on their own. Test names carry the spec IDs.
+// Spec 0041: inches on their own. Test names carry the spec IDs.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

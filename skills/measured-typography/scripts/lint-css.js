@@ -395,7 +395,7 @@ function lintHtml(source, file, opts, out) {
   const text = source
     .replace(/<(script|style|code|pre|kbd|samp|tt|textarea)\b[\s\S]*?<\/\1>/gi, blank)
     .replace(/<!--[\s\S]*?-->/g, blank)
-    // Spec 0040 I3: a block's tag leaves a paragraph separator, so each block is read on its own.
+    // Spec 0041 I3: a block's tag leaves a paragraph separator, so each block is read on its own.
     .replace(/<[^>]*>/g, (tag) => (BLOCK_TAG.test(tag) ? BLOCK_END + blank(tag.slice(1)) : blank(tag)))
     // Spec 0030 X4: character references for straight quotes are straight quotes to the reader.
     .replace(/&(quot|#34|#x22|apos|#39|#x27);/gi, (m, n) => (/quot|34|22/i.test(n) ? '"' : "'"));
@@ -424,7 +424,7 @@ const BLOCK_TAG = /^<\/?(?:address|article|aside|blockquote|body|button|caption|
 // P1, P2). Primes go first and are masked, so the double prime of 5'11" cannot open a quote pair.
 const PRIMES = 'straight quotes for primes';
 const PRIMES_FIX = 'prime ′ (U+2032) for feet and minutes, double prime ″ (U+2033) for inches and seconds';
-// Spec 0040: a number closed up to a straight double quote. inchMarks says which of them are inches.
+// Spec 0041: a number closed up to a straight double quote. inchMarks says which of them are inches.
 const INCHES = /(?<![\p{L}\d.,/$€£¥])(?:(?:\d+[\s-])?\d+\/\d+|\d+(?:[.,]\d+)?\s?[¼½¾⅐-⅞]?|[¼½¾⅐-⅞])(?<!\s)"/gu;
 const ENDS_QUOTE = /^"[ \t]*(?:[.,;:!?)\]](?!\S*")|\u2029|$)/;
 const TEXT_CHECKS = [
@@ -449,7 +449,7 @@ const TEXT_CHECKS = [
   ['MT-PUNCT', /[¶§]{1,2} (?=\d)/g, 'a breaking space after ¶ or §', 'a no-break space (U+00A0, &nbsp;) after ¶ and §'],
 ];
 
-// Spec 0040 I1, I2: a double quote after a number is an inch mark or the end of a quotation. The marks
+// Spec 0041 I1, I2: a double quote after a number is an inch mark or the end of a quotation. The marks
 // of a block are read in order: with no quotation open it is an inch mark; with one open it closes the
 // quotation, unless a later mark does. Straight and curly marks nest, so each pair is tracked on its
 // own: the ” of an outer quotation says nothing about a straight one inside it. Returns the index of

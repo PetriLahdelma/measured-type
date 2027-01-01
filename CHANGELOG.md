@@ -9,7 +9,7 @@ each change has a spec in [`specs/`](specs/).
 ### Fixed
 
 - `MT-PUNCT` reports inches on their own, such as `27"`, in the source lint and
-  the rendered audit (spec 0040). Two of them in one line are no longer taken
+  the rendered audit (spec 0041). Two of them in one line are no longer taken
   for a quotation. A quote that closes after a number, as in `"born in 1990"`,
   is not reported.
 

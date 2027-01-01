@@ -1,4 +1,4 @@
-# Spec 0040: inches on their own
+# Spec 0041: inches on their own
 
 Status: accepted 1 January 2027. Each requirement has an ID; the test that
 proves it carries the same ID in its name
