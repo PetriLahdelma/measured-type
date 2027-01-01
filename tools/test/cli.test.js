@@ -46,7 +46,9 @@ test('CL1 the report passes the skill\'s own audit with nothing above LOW, with 
   run(path.join(folder, 'page.html'), '--out', 'own.html');
   assert.match(fs.readFileSync(path.join(tmp, 'own.html'), 'utf8'), /afolderwithalongname[^<]*style\.css/);
   const r = spawnSync(process.execPath, [path.join(SKILL, 'scripts', 'page-audit.js'), 'own.html', '--json'], { cwd: tmp, env, encoding: 'utf8', maxBuffer: 1e8 });
-  const above = JSON.parse(r.stdout).findings.filter((f) => f.severity !== 'LOW' && f.rule !== 'MT-FONT-FALLBACK');
+  const own = JSON.parse(r.stdout);
+  assert.equal(own.mode, 'rendered', 'the report was not opened in a browser');
+  const above = own.findings.filter((f) => f.severity !== 'LOW' && f.rule !== 'MT-FONT-FALLBACK');
   assert.deepEqual(above, []);
 });
 
