@@ -151,7 +151,9 @@ if (require.main === module) {
   };
   const positional = args.filter((a, j) => !a.startsWith('--') && !['--ratio', '--move'].includes(args[j - 1]));
   const fail = (message) => { console.error(message); process.exit(2); };
-  if (positional.length !== 2) fail('usage: contrast-fix.js <text colour> <ground colour> [--ratio N | --large] [--move text|ground] [--json]');
+  const usage = 'usage: contrast-fix.js <text colour> <ground colour> [--ratio N | --large] [--move text|ground] [--json]';
+  if (args.includes('--help') || args.includes('-h')) { console.log(usage); process.exit(0); }
+  if (positional.length !== 2) fail(usage);
   let text;
   let ground;
   try {

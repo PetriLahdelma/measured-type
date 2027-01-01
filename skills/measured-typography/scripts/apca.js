@@ -34,9 +34,14 @@ function hex(value) {
 }
 
 if (require.main === module) {
+  const usage = 'usage: apca.js <text colour> <ground colour>   (hex, for example "#888" "#fff")';
+  if (process.argv.slice(2).some((a) => a === '--help' || a === '-h')) {
+    console.log(usage);
+    process.exit(0);
+  }
   const [text, background] = process.argv.slice(2).map(hex);
   if (process.argv.length !== 4 || !text || !background) {
-    console.error('usage: node scripts/apca.js TEXT BACKGROUND   (hex colours, for example #888 #fff)');
+    console.error(usage);
     process.exit(2);
   }
   const lc = apcaLc(text, background);

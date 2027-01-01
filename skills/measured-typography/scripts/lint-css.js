@@ -426,6 +426,9 @@ const PRIMES = 'straight quotes for primes';
 const PRIMES_FIX = 'prime ′ (U+2032) for feet and minutes, double prime ″ (U+2033) for inches and seconds';
 // Spec 0041: a number closed up to a straight double quote. inchMarks says which of them are inches.
 const INCHES = /(?<![\p{L}\d.,/$€£¥])(?:(?:\d+[\s-])?\d+\/\d+|\d+(?:[.,]\d+)?\s?[¼½¾⅐-⅞]?|[¼½¾⅐-⅞])(?<!\s)"/gu;
+const BACKWARDS = /(?<![\p{L}\d‘’])‘(?:\d\ds?(?![\p{L}\d])|(?:tis|twas|til|em)(?![\p{L}\d])|n’(?= roll\b))/giu;
+// The mark opens a real quotation when one closes after it in the same block.
+const quotationAt = (text, m) => !m[0].endsWith('’') && /’(?![\p{L}\d])/u.test(text.slice(m.index + m[0].length).split(BLOCK_END)[0]);
 const ENDS_QUOTE = /^"[ \t]*(?:[.,;:!?)\]](?!\S*")|\u2029|$)/;
 const TEXT_CHECKS = [
   ['MT-PUNCT', /\b\d+'\s?\d+(?:\.\d+)?"|\d+°\s?\d+'(?:\s?\d+(?:\.\d+)?")?|(?<![\d'])\b\d+'(?=[\s,.;:)]|$)/g, PRIMES, PRIMES_FIX],
@@ -435,6 +438,8 @@ const TEXT_CHECKS = [
   // A pair of straight double quotes, or a straight single quote inside a word (it's), after one
   // (readers', a closing quote) or before one (an opening quote).
   ['MT-QUOTES', /"[^"\n\u2029]{1,200}"|\p{L}'(?=\p{L})|\p{L}'(?=[\s.,;:!?)\]]|$)|(?<=^|[\s(\[])'(?=\p{L})/gu, 'straight quotes', 'typographic quotes and apostrophes for the language'],
+  // Spec 0044 NP1: an opening quote where letters or figures are left out, as smart quotes set it.
+  ['MT-QUOTES', BACKWARDS, 'opening quote for an apostrophe', 'apostrophe ’ (U+2019), the closing single quote'],
   // Two hyphens between words, spaced or closed up; a flag (--verbose) starts a word instead.
   ['MT-PUNCT', /(?<=\s)--(?=\s)|(?<=\p{L})--(?=\p{L})/gu, 'two hyphens for a dash', 'em dash — (U+2014) closed up, or a spaced en dash – (U+2013)'],
   ['MT-PUNCT', /(?<!\.)\.\.\.(?!\.)/g, 'three full stops for an ellipsis', 'ellipsis … (U+2026)'],
@@ -445,6 +450,9 @@ const TEXT_CHECKS = [
   ['MT-PUNCT', /\([cC]\)(?=\s?(?:\d{4}|\p{Lu}))/gu, '(c) for the copyright sign', 'copyright sign © (U+00A9), with a no-break space before the year'],
   ['MT-PUNCT', /(?<=\p{L})\s?\((?:tm|TM)\)/gu, '(TM) for the trade mark sign', 'trade mark sign ™ (U+2122), closed up'],
   ['MT-PUNCT', /(?<=\p{L})\((?:r|R)\)/gu, '(R) for the registered sign', 'registered sign ® (U+00AE), closed up'],
+  // Spec 0044 NP2: º closed up to a short number may be a floor and a door (3ºC), so only a space before
+  // it, a decimal or three figures make it a temperature. The ring ˚ is never an ordinal.
+  ['MT-PUNCT', /(?<![\p{L}\d.,])(?:\d+(?:[.,]\d+)?[ \u00A0\u202F]?˚|\d+(?:[.,]\d+)?[ \u00A0\u202F]º|(?:\d+[.,]\d+|\d{3,})º)[ \u00A0\u202F]?[CF](?![\p{L}\d])/gu, 'an ordinal sign for the degree sign', 'degree sign ° (U+00B0), after a no-break space: 225 °C'],
   // Spec 0032 N2: a section or paragraph mark and its number stay on one line.
   ['MT-PUNCT', /[¶§]{1,2} (?=\d)/g, 'a breaking space after ¶ or §', 'a no-break space (U+00A0, &nbsp;) after ¶ and §'],
 ];
@@ -504,6 +512,7 @@ function textFindings(source) {
     const inches = re === INCHES ? inchMarks(text) : null;
     for (const m of text.matchAll(re)) {
       if (inches && !inches.has(m.index)) continue;
+      if (re === BACKWARDS && quotationAt(text, m)) continue;
       if (rule === 'MT-RANGE' && /\d{4}-\d{2}-\d{2}/.test(text.slice(Math.max(0, m.index - 5), m.index + 12))) continue;
       // A leading zero (040-123) is a phone or code fragment, and a numbered standard (ISO 8601-1) is a name.
       if (rule === 'MT-RANGE' && (/^0\d/.test(m[0]) || /\b[A-Z]{2,5}\s?$/.test(text.slice(Math.max(0, m.index - 8), m.index)))) continue;
@@ -536,7 +545,6 @@ function textFindings(source) {
 
 // ---------- Sass, Less and single-file components ----------
 
-// Sass and Less `//` comments, blanked so line numbers stay; `url(http://...)` and strings are kept.
 // Sass and Less comments, blanked so line numbers stay. One pass handles block comments (which may
 // hold apostrophes or //), line comments, strings and unquoted url(...) together.
 function stripLineComments(text, { slashSlash = true } = {}) {

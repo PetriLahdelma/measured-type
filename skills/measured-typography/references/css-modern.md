@@ -31,10 +31,10 @@ or caniuse instead of trusting this table.
 | `width: 960px` on text containers | zoom scales it, so it stops fitting narrow windows (WCAG 1.4.10 reflow); larger default text shrinks the measure | `max-inline-size: 34em` |
 | `margin-left`, `padding-right`, `left`, `text-align: left` | physical | logical equivalents, see `logical-and-language.md` |
 | `<acronym>` | removed from HTML | `<abbr title="...">` |
-| `display: table` to center verse in IE | workaround | `inline-size: fit-content; margin-inline: auto` |
+| `display: table` to centre verse in IE | workaround | `inline-size: fit-content; margin-inline: auto` |
 | IE conditional comments, `ie-lte-7.css` | obsolete | delete |
 | PHP regex to wrap acronyms, insert `&nbsp;`, kern `To`/`Wa` | brittle | `Intl` formatters, content-pipeline transforms, `font-kerning` |
-| `<span class="kern">` around letter pairs in prose | fights the font's kerning | delete; trust the kern table |
+| `<span class="kern">` around letter pairs in prose | fights the font’s kerning | delete; trust the kern table |
 | `text-justify: distribute` | deprecated value | `inter-character` (CJK) or `inter-word` |
 | `word-wrap: break-word` | legacy alias | `overflow-wrap: anywhere` or `break-word` for URLs and long tokens |
 

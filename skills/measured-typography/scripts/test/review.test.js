@@ -188,7 +188,7 @@ test('R13 the README install section gives the virtual environment recipe, MT_PY
   const text = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8');
   assert.match(text, /python3 -m venv/);
   assert.match(text, /MT_PYTHON/);
-  assert.match(text, /150 MB/);
+  assert.match(text, /150(?: |&nbsp;)MB/);
   assert.doesNotMatch(text, /^pip install fonttools brotli$/m, 'the bare pip line fails on current Pythons');
 });
 

@@ -20,7 +20,7 @@ license: Text CC BY-NC 4.0 (adapts webtypography.net by Richard Rutter); scripts
 
 # Measured type
 
-Bringhurst's working principles in current CSS, with tools that measure what
+Bringhurst’s working principles in current CSS, with tools that measure what
 can be measured. Each rule carries its Bringhurst number (cite it as `§2.1.2`)
 so the reasoning is traceable.
 
@@ -47,19 +47,19 @@ A page usually mixes all three: scope reading-text rules to a prose container
 | 2.2.2 | Vertical space in measured intervals | every gap a multiple (or half) of the body line | `--line: calc(size * leading)` (or `1rlh` only if body = root size) |
 | 2.3.1–2 | Mark paragraphs one way | first paragraph flush; later ones indent at least 1 en, typically 1em; or space them, never both | `p + p { text-indent: 1em; margin-block-start: 0 }` |
 | 2.1.3 | Ragged unless justification is earned | justify only with working hyphenation and a wide measure; ragged usually suits sans and mono | `text-align: start` |
-| 2.4.1 | Hyphenation minimums | 2 letters before the break, 3 after; only words of 6+ letters (a software convention, not Bringhurst's) | `hyphens: auto; hyphenate-limit-chars: 6 2 3` + correct `lang` |
+| 2.4.1 | Hyphenation minimums | 2 letters before the break, 3 after; only words of 6+ letters (a software convention, not Bringhurst’s) | `hyphens: auto; hyphenate-limit-chars: 6 2 3` + correct `lang` |
 | 2.4.3 | No hyphen ladders | max 3 consecutive hyphenated lines | `-webkit-hyphenate-limit-lines: 3` (Safari only) |
-| 2.4.5 | Hyphenate by the language's rules | dictionary follows `lang` | `lang` on `<html>` and on every foreign passage |
+| 2.4.5 | Hyphenate by the language’s rules | dictionary follows `lang` | `lang` on `<html>` and on every foreign passage |
 | 2.1.6 | Letterspace caps, small caps, long digit strings | +5% to +10% of size | `letter-spacing: 0.05em`–`0.1em` |
-| 2.1.7 | Don't letterspace lowercase without reason | 0 for text; slight negative only at display sizes, tested per face | leave `letter-spacing: normal` |
-| 2.1.8 | Kern consistently or not at all | trust the font's kerning | `font-kerning: normal`; no per-letter spans in prose |
-| 2.1.9 | Don't distort letters | no fake bold, italic, small caps or squeezed widths | `font-synthesis: none`, load real faces |
+| 2.1.7 | Don’t letterspace lowercase without reason | 0 for text; slight negative only at display sizes, tested per face | leave `letter-spacing: normal` |
+| 2.1.8 | Kern consistently or not at all | trust the font’s kerning | `font-kerning: normal`; no per-letter spans in prose |
+| 2.1.9 | Don’t distort letters | no fake bold, italic, small caps or squeezed widths | `font-synthesis: none`, load real faces |
 | 3.1.1 | Compose with a scale | a modest set of related sizes, in `rem` | tokens; fluid `clamp()` keeps a `rem` term |
 | 3.2.1 | Text figures in prose, lining with caps | tabular lining in tables | `font-variant-numeric: oldstyle-nums` / `lining-nums tabular-nums` |
 | 3.2.2 | Acronyms in spaced small caps | true `smcp`/`c2sc` only; not for 2-letter places or personal initials | `font-variant-caps: all-small-caps; letter-spacing: 0.05em` |
 | 2.4.6 | Hard spaces in short expressions | `6.2 mm`, `page 3`, `4 × 4`, `1 000 €` | `&nbsp;` / U+202F; `Intl` currency and percent include them, `style: 'unit'` does not |
 | 2.1.5 | Little or no space inside initials | `W.B. Yeats` or hair spaces | U+200A |
-| 2.4.8 | No stranded lines at page breaks | print: never a paragraph's last line at the top of a page; screen: avoid one-word last lines (a web convention) | `text-wrap: pretty`; print `widows: 3; orphans: 3` (a house preference; 2 is the CSS default) |
+| 2.4.8 | No stranded lines at page breaks | print: never a paragraph’s last line at the top of a page; screen: avoid one-word last lines (a web convention) | `text-wrap: pretty`; print `widows: 3; orphans: 3` (a house preference; 2 is the CSS default) |
 
 ## 3. Direction and language come first
 
@@ -89,11 +89,12 @@ Where a tool computes the answer, use it.
 
 ### Fine-tuning a page that already works
 
-For "fine-tune", "polish" or "make this nicer to read". Keep the typeface, the
-words and the colours; do not lead with findings.
+For “fine-tune”, “polish” or “make this nicer to read”. Keep typeface, words and
+colours; do not lead with findings. For “nitpick”, list only:
+`references/fine-tune.md`.
 
 1. Before any edit: `node scripts/before-after.js before <page>`.
-2. Follow the passes in `references/fine-tune.md`, in order.
+2. Follow `references/fine-tune.md` in order.
 3. `node scripts/before-after.js after <page>` checks that every word was kept
    and draws the pair. Look at it, then report the changes and why.
 
@@ -135,32 +136,33 @@ compare the pages that inherit it: `references/design-system.md`.
 
 Generate and check it rather than hand-tuning `clamp()`:
 `node scripts/type-scale.js --base 1rem:1.125rem --ratio 1.2:1.25 --steps 5 --fluid-from 4`
-prints the tokens and a table of range, zoom growth and step ratios and exits
-1 naming any step that fails: change the inputs and run it again until it
-exits 0. Sizes are `rem`; body, small, caption and label
-stay fixed (exactly 2× at 200% zoom); fluid display sizes are
-`clamp(min-rem, rem + vi, max-rem)`, because a pure `vw` size fails zoom. Keep
-only hero and h1 fluid, and h3 and h4 fixed a clear step apart (1.2–1.25×,
-never under about 1.15×). How many sizes, the line-height and tracking of each
-and the spacing tokens are in `rules.md` §3.1.1.
+prints the tokens and a table of range, zoom growth and step ratios and exits 1
+naming any step that fails: change the inputs and run it again until it exits 0.
+Sizes are `rem`; body, small, caption and label stay fixed (exactly 2× at 200%
+zoom); fluid display sizes are `clamp(min-rem, rem + vi, max-rem)`, because a
+pure `vw` size fails zoom. Keep only hero and h1 fluid, and h3 and h4 fixed a
+clear step apart (1.2–1.25×, never under about 1.15×). How many sizes, the
+line-height and tracking of each and the spacing tokens are in `rules.md`
+§3.1.1.
 
 When the request fixes both ends (say 32px on a phone and 60px on a desktop),
 keep the requested sizes: do not quietly shrink the desktop size to pass zoom,
-and do not ship a ramp that fails it. `node scripts/type-scale.js --fit 2rem:3.75rem`
-prints the plain ramp and two forms that keep both sizes and pass the 1.6×
-bar: an early max and two slopes (`rules.md` §3.1.1). Say which you
-chose and why, with the growth at 200% on narrower windows from its table.
+and do not ship a ramp that fails it.
+`node scripts/type-scale.js --fit 2rem:3.75rem` prints the plain ramp and two
+forms that keep both sizes and pass the 1.6× bar: an early max and two slopes
+(`rules.md` §3.1.1). Say which you chose and why, with the growth at 200% on
+narrower windows from its table.
 
 ### Auditing existing CSS or a page
 
-1. Run the tools first; "Running the tools" in `references/audit.md` lists
+1. Run the tools first; “Running the tools” in `references/audit.md` lists
    what each one reads.
    ```bash
    node scripts/lint-css.js src page.html                 # source with file:line; --diff origin/main for a PR
    node scripts/page-audit.js http://localhost:3000/post  # rendered: reflow, measure, contrast, spacing, zoom
    ```
    Without a browser, `page-audit.js --lite` and `estimate-measure.js` need
-   only Node: say "estimated" and list the skipped checks under
+   only Node: say “estimated” and list the skipped checks under
    **Not verified**.
 2. For a contrast failure, `scripts/contrast-fix.js "#999" "#fff"` gives the
    nearest colour of the same hue that passes; MT-CONTRAST findings already
@@ -173,7 +175,7 @@ chose and why, with the growth at 200% on narrower windows from its table.
 5. After applying fixes, run the same tools again and report what still
    fails.
 
-## 5. Verify, don't assume
+## 5. Verify, don’t assume
 
 - **Measure**: count characters per line in the rendered page instead of
   trusting `ch`. `1ch` is the width of the zero, so `66ch` often sets 75+
@@ -204,7 +206,7 @@ last two. Read it before aesthetic choices or a review with a point of view.
 
 | File | Read when |
 |---|---|
-| `references/rules.md` | citing a rule or needing its variants (indents, heading math, small caps, notes) |
+| `references/rules.md` | citing a rule or needing its variants (indents, heading maths, small caps, notes) |
 | `references/css-modern.md` | older CSS: whether a property exists, its current name, browser support |
 | `references/logical-and-language.md` | anything multilingual, right-to-left or mixed-direction; locale quotes, numbers, units and hyphenation (EN, FI, SV worked examples) |
 | `scripts/measure-line.js` | stating, shipping or solving a measure (`--solve`) |
@@ -227,7 +229,7 @@ last two. Read it before aesthetic choices or a review with a point of view.
 Sources: Robert Bringhurst, *The Elements of Typographic Style*; Richard
 Rutter, *The Elements of Typographic Style Applied to the Web*
 (webtypography.net, CC BY-NC 4.0), whose rule order this skill follows; Matej
-Latin's *Better Web Typography for a Better Web* and Ina Saltz's *Typography
+Latin’s *Better Web Typography for a Better Web* and Ina Saltz’s *Typography
 Essentials* (in `references/screen-and-ui.md`). Rules are paraphrased and the
 CSS is rewritten for current browsers. Not affiliated with or endorsed by any
 of these authors.

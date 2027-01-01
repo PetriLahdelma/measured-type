@@ -2040,6 +2040,10 @@ async function audit(target, opts = {}) {
 if (require.main === module) {
   const args = process.argv.slice(2);
   const usage = 'usage: page-audit.js <url|file.html> [--open] [--click <selector>]... [--storage-state <file>] [--baseline 8px|0.5rem|--u] [--baseline-scope .prose] [--baseline-tolerance 0.5px] [--lite] [--json]';
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log(usage);
+    process.exit(0);
+  }
   const valued = { '--baseline': 'baseline', '--baseline-scope': 'baselineScope', '--baseline-tolerance': 'baselineTolerance', '--storage-state': 'storageState' };
   const opts = { lite: false, click: [] };
   const rest = [];

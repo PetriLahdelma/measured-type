@@ -16,14 +16,25 @@ each change has a spec in [`specs/`](specs/).
   the dark scheme, and checks the contrast of what a form field shows (spec
   0042). A page that passed in 1.11.0 can have new `MT-CONTRAST` findings.
 - `MT-FIELD-SIZE`, `MT-FIELD-FONT` and `MT-NOTE-LEADING`, all LOW (spec 0042):
-  small fields on a phone, controls left in the browser's own typeface and
+  small fields on a phone, controls left in the browser’s own typeface and
   note markers that push lines apart.
 - A command for people without an agent (spec 0043):
   `npx github:PetriLahdelma/measured-type <address or file>` writes a report in
   plain words. `docs/by-hand.md` gives the seven fine-tune passes to a person.
+- “Nitpick this page” gets a list of small things and no edits:
+  `references/fine-tune.md` says how (spec 0044).
+- `MT-QUOTES` reports an opening quote where an apostrophe belongs, as in
+  `‘90s` and `‘til`. `MT-PUNCT` reports `º` or `˚` typed for the degree sign
+  (spec 0044).
+- `npm run prose` finds straight quotes and American spellings in the
+  documents of this repository (spec 0044).
 
 ### Changed
 
+- The documents use curly quotes and British spelling throughout. The heading
+  `Rule catalog` in `audit.md` is now “Rule catalogue” (spec 0044).
+- `taste.md` says when lighter type on dark goes too far, so it no longer
+  disagrees with `screen-and-ui.md` (spec 0044).
 - To stay inside its word limit, `SKILL.md` no longer describes the two fluid
   forms that `type-scale.js --fit` prints. `rules.md` §3.1.1 still does.
 
@@ -33,6 +44,10 @@ each change has a spec in [`specs/`](specs/).
   the rendered audit (spec 0041). Two of them in one line are no longer taken
   for a quotation. A quote that closes after a number, as in `"born in 1990"`,
   is not reported.
+- Every script answers `--help` and `-h` with its usage and exit code 0 (spec
+  0044). `type-scale.js --help` printed a scale and `measure-line.js --help`
+  looked for a file of that name.
+- The plain-words report has curly apostrophes in its own sentences (spec 0044).
 
 ## 1.11.0 (26 December 2026)
 
@@ -41,7 +56,7 @@ your own page with a check that every word was kept.
 
 ### Added
 
-- `SKILL.md` opens its workflows with "Fine-tuning a page that already works"
+- `SKILL.md` opens its workflows with “Fine-tuning a page that already works”
   (spec 0039). `references/fine-tune.md` gives seven passes in order, says
   when to leave something alone and what to report. The pass keeps the
   typeface, the words and the colours.
@@ -74,7 +89,7 @@ repository is under a named license.
   `styled`, `css` and `createGlobalStyle` templates and style objects such
   as `fontSize: '6vw'`, in `.js`, `.ts`, `.mjs`, `.cjs`, `.mts` and `.cts`
   files as well as `.jsx` and `.tsx`. A value written as `var(--token)` is
-  checked with the token's value when the linted files give it exactly one,
+  checked with the token’s value when the linted files give it exactly one,
   and Tailwind `leading-[14px]` and `text-[14px]` are read.
 - `page-audit.js --open`, `--click <selector>` and `--storage-state <file>`
   (spec 0035) open details, dialogs and popovers, click what opens tabs and
@@ -101,16 +116,17 @@ once.
 
 ### Changed
 
-- The skill and the plugin are now named `measured-typography` (spec 0033),
-  so a search for "typography" matches the name; the repository, the brand
-  and the marketplace keep "measured-type". Install with
-  `npx skills add PetriLahdelma/measured-type --skill measured-typography`
-  or `/plugin install measured-typography@measured-type`. The marketplace maps
-  the old plugin name to the new one: Claude Code renames the plugin in your
+- The skill and the plugin are now named `measured-typography` (spec 0033), so a
+  search for “typography” matches the name; the repository, the brand and the
+  marketplace keep “measured-type”. Install with
+  `npx skills add PetriLahdelma/measured-type --skill measured-typography` or
+  `/plugin install measured-typography@measured-type`. The marketplace maps the
+  old plugin name to the new one: Claude Code renames the plugin in your
   settings, and running that install line once fetches it under the new name
   (checked with a real install). A copy installed with the skills CLI is
-  reinstalled under the new name. The skill folder is `skills/measured-typography/`, and the old folder
-  keeps a README that points to it.
+  reinstalled under the new name. The skill folder is
+  `skills/measured-typography/`, and the old folder keeps a README that points
+  to it.
 
 ## 1.8.1 (9 November 2026)
 
@@ -133,15 +149,15 @@ reference notes on line-length research, body steps, pairing and tables.
 
 ### Added
 
-- The rest of the 9 November gap review (spec 0032): `font-features.py
-  --metrics` prints each face's x-height, cap height, extenders and average
-  width per em with the matching `font-size-adjust`, and compares further
-  faces to the first for pairing; `MT-PUNCT` catches `(c)`, `(TM)` and `(R)`
-  for ©, ™ and ®, and a breaking space after ¶ or §; `MT-ZOOM-GROWTH` also
-  reports reading text that a media-query step leaves under 1.6× at 200%
-  zoom. The references gain what reading research says about line length
-  (Dyson's review), body steps for viewing distance, Tim Brown's pairing
-  method and rules for table chrome.
+- The rest of the 9 November gap review (spec 0032):
+  `font-features.py --metrics` prints each face’s x-height, cap height,
+  extenders and average width per em with the matching `font-size-adjust`, and
+  compares further faces to the first for pairing; `MT-PUNCT` catches `(c)`,
+  `(TM)` and `(R)` for ©, ™ and ®, and a breaking space after ¶ or §;
+  `MT-ZOOM-GROWTH` also reports reading text that a media-query step leaves
+  under 1.6× at 200% zoom. The references gain what reading research says about
+  line length (Dyson’s review), body steps for viewing distance, Tim Brown’s
+  pairing method and rules for table chrome.
 
 ## 1.7.0 (9 November 2026)
 
@@ -174,13 +190,13 @@ found, and two more from its re-run, fixed test-first; and the faults the
   longer reports text that reaches 2× at 200% zoom; `page-audit.js --json` and
   `lint-css.js --json` exit only once a large report has drained through a pipe;
   MT-TEXT-SPACING reports an overlap only when spilled text meets the next
-  block's text; MT-CONTRAST prints the colour the reader sees, so the pair gives
+  block’s text; MT-CONTRAST prints the colour the reader sees, so the pair gives
   the ratio, and takes the ground from what is painted under the text, layers
   that are not its ancestors and covering `::before` and `::after` layers
   included, in one probe per pass so long pages stay as fast as before.
 - What the 5 November code review left open (spec 0030): plain CSS is read
   string-aware, so `content: "/*"` no longer hides the rules after it; `vmin`
-  and `vmax` are evaluated as the viewport's sides; straight quotes written as
+  and `vmax` are evaluated as the viewport’s sides; straight quotes written as
   character references and Tailwind values with a colon in their brackets are
   read; a looping symbolic link is skipped instead of ending the run; report rows
   stay on one line; `@font-face` rules behind `@import` are read; `type-scale.js`
@@ -193,7 +209,7 @@ found, and two more from its re-run, fixed test-first; and the faults the
   (median 78.7 characters, 6 in 10 over 75); contrast fails on 63 pages and
   reflow on 30, both confirmed 5 of 5 by an independent re-measure; no page
   fails WCAG 1.4.4. The run found five tool faults (F1 to F5 in
-  `evals/results/0028/`), and MT-TEXT-SPACING's overlap branch is not reliable
+  `evals/results/0028/`), and MT-TEXT-SPACING’s overlap branch is not reliable
   until fixed.
 - The same corpus after the fixes (spec 0029): overlap findings fell from 15
   pages to 4 and MT-ZOOM-VW from 1 to 0, contrast changed on 4 pages and
@@ -230,12 +246,12 @@ triggering study of a rewritten description, which stays withdrawn.
 - `page-audit.js` audits a page whose `lang` is not a language tag (`en_US`)
   instead of stopping with `RangeError: Invalid language tag`; reads the
   response status and refuses an error page (a 404 was audited and approved);
-  measures contrast against the canvas the browser paints for the page's
-  colour scheme where nothing is painted above the text (a `color-scheme:
-  dark` page was blocked against an assumed white); and measures
-  MT-TEXT-SPACING clipping per axis, so a pane that scrolls is not reported.
+  measures contrast against the canvas the browser paints for the page’s colour
+  scheme where nothing is painted above the text (a `color-scheme: dark` page
+  was blocked against an assumed white); and measures MT-TEXT-SPACING clipping
+  per axis, so a pane that scrolls is not reported.
 - `measureLines` keeps an inline-block, inline-flex or button child on its
-  parent's line (identical text measured 75 and 57 characters per line), and
+  parent’s line (identical text measured 75 and 57 characters per line), and
   with mixed sizes takes its figures from the size that set the most lines and
   lists every size it matched.
 - `measure-line.js --css` with a missing stylesheet exits 2 instead of
@@ -250,7 +266,7 @@ triggering study of a rewritten description, which stays withdrawn.
 ### Changed
 
 - Without a browser and without `--lite`, `page-audit.js` still prints the
-  lite report but exits 3 (superseding spec 0003 K1's exit 0), so a gate
+  lite report but exits 3 (superseding spec 0003 K1’s exit 0), so a gate
   cannot pass on skipped rendered checks.
 - `type-scale.js` keeps the body and lower steps fixed unless `--fluid-from`
   says otherwise; only the top two steps are fluid by default.
@@ -262,7 +278,7 @@ triggering study of a rewritten description, which stays withdrawn.
 ### Evidence
 
 - A plain-words description, written for search, was run through spec
-  0016's protocol (240 runs, Opus and Sonnet) and against the shipped
+  0016’s protocol (240 runs, Opus and Sonnet) and against the shipped
   description on the same afternoon (132 runs): a tie on typography tasks
   with Opus, one Sonnet holdout prompt lost and 3 of 114 near-miss runs
   loaded against 0 of 66 for the shipped wording. The shipped wording stays;
@@ -272,19 +288,19 @@ triggering study of a rewritten description, which stays withdrawn.
 ## 1.4.0 (3 November 2026)
 
 A plugin marketplace, an opt-in baseline grid, checks for faults the guidance
-already named, a skill shaped to Anthropic's authoring guidance and three
+already named, a skill shaped to Anthropic’s authoring guidance and three
 false positives fixed in the rendered audit.
 
 ### Added
 
 - **Claude Code plugin.** `.claude-plugin/marketplace.json` makes this
-  repository a plugin marketplace: `/plugin marketplace add
-  PetriLahdelma/measured-type`, then `/plugin install
-  measured-type@measured-type`. A test keeps the plugin version equal to the
-  release version (spec 0015).
+  repository a plugin marketplace:
+  `/plugin marketplace add PetriLahdelma/measured-type`, then
+  `/plugin install measured-type@measured-type`. A test keeps the plugin version
+  equal to the release version (spec 0015).
 - **Strict baseline grid, opt-in.** `rules.md` 2.2.2 gains a recipe that
   sets text on a baseline grid with the CSS `cap` unit, and
-  `page-audit.js --baseline 8px` measures where each block's first and last
+  `page-audit.js --baseline 8px` measures where each block’s first and last
   baselines land, reports MT-BASELINE-DRIFT past 1px and names a
   line-height that is not a whole number of grid units (spec 0020). The
   grid is not fixed: the unit can be a custom property the page sets per
@@ -301,7 +317,7 @@ false positives fixed in the rendered audit.
   MT-OPSZ-OFF and MT-FONT-SWAP (an unmatched fallback that moves the first
   screen when the web fonts arrive). The rendered audit now checks
   punctuation in the text the reader gets, including text a script inserts,
-  and quotation marks against the text's language; MT-FONT-DISPLAY also
+  and quotation marks against the text’s language; MT-FONT-DISPLAY also
   reports `block` and `auto` and runs in the rendered audit.
 
 ### Changed
@@ -309,7 +325,7 @@ false positives fixed in the rendered audit.
 - The verdict says what is left: `Approve, N to fix` while N MEDIUM rows
   remain, `Approve` only with LOW findings or none (spec 0022). Exit codes
   are unchanged.
-- **The skill's shape follows Anthropic's authoring guidance** (spec 0023).
+- **The skill’s shape follows Anthropic’s authoring guidance** (spec 0023).
   `audit.md`, `screen-and-ui.md` and `taste.md` open with a contents list,
   as every reference over 100 lines now must, so a partial read still shows
   every section. The audit workflow ends with a rerun of the tools after
@@ -329,9 +345,9 @@ false positives fixed in the rendered audit.
   served with a strict Content-Security-Policy instead of stopping when the
   policy blocks its injected script.
 - Trust fixes from the third council (spec 0021), where the tools disagreed
-  with the skill's own advice or applied Latin and prose assumptions where
+  with the skill’s own advice or applied Latin and prose assumptions where
   they do not hold. MT-QUOTES finds straight apostrophes in any word, not
-  only "I'm". MT-ZOOM-RANGE accepts a size that already passes the 1.6×
+  only “I’m”. MT-ZOOM-RANGE accepts a size that already passes the 1.6×
   zoom bar, so the clamp `type-scale.js --fit` recommends lints clean.
   MT-CAPS-TRACKING counts cased letters only (Arabic with a Latin code is
   not capitals) and leaves acronyms and code alone; running text in
@@ -395,7 +411,7 @@ shorter SKILL.md, a one-command gate and a contributor kit.
 
 - SKILL.md is 2,297 words, down from 2,899, under a 2,300-word budget that a
   test holds (spec 0014). The type-scale rules moved to
-  `references/rules.md` §3.1.1 and the tool details to "Running the tools" in
+  `references/rules.md` §3.1.1 and the tool details to “Running the tools” in
   `references/audit.md`; every script and reference is still named.
 - The guidance on fluid type tells the agent to keep sizes the request fixes
   and to use `--fit`.
@@ -411,22 +427,21 @@ shorter SKILL.md, a one-command gate and a contributor kit.
 
 Dense product UI checks (`MT-TABULAR`, `MT-NUM-ALIGN`, `MT-CAPS-TRACKING`,
 `MT-TRUNCATE`, `MT-UI-SIZE`), a lite mode without a browser
-(`page-audit.js --lite`, `estimate-measure.js`) and linting for SCSS, Less,
-Vue, Svelte, Astro and Tailwind classes. Fixes from a second review make sure
-no check passes what it did not compute. Specs 0003 to 0006.
+(`page-audit.js --lite`, `estimate-measure.js`) and linting for SCSS, Less, Vue,
+Svelte, Astro and Tailwind classes. Fixes from a second review make sure no
+check passes what it did not compute. Specs 0003 to 0006.
 [Release notes](https://github.com/PetriLahdelma/measured-type/releases/tag/v1.2.0).
 
 ## 1.1.0 (29 October 2026)
 
-Eleven rendered checks from Matej Latin's *Better Web Typography for a Better
-Web* and Ina Saltz's *Typography Essentials*, in a new
-`references/screen-and-ui.md`, plus APCA contrast in `scripts/apca.js`.
-Spec 0002.
+Eleven rendered checks from Matej Latin’s *Better Web Typography for a Better
+Web* and Ina Saltz’s *Typography Essentials*, in a new
+`references/screen-and-ui.md`, plus APCA contrast in `scripts/apca.js`. Spec 0002.
 [Release notes](https://github.com/PetriLahdelma/measured-type/releases/tag/v1.1.0).
 
 ## 1.0.0 (29 October 2026)
 
-The first versioned release: Bringhurst's rules applied to current CSS, with
+The first versioned release: Bringhurst’s rules applied to current CSS, with
 `measure-line.js`, `lint-css.js`, `page-audit.js`, `font-features.py`,
 `fallback-metrics.py` and `type-scale.js`. Spec 0001.
 [Release notes](https://github.com/PetriLahdelma/measured-type/releases/tag/v1.0.0).

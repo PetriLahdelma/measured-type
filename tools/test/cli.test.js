@@ -146,6 +146,6 @@ test('BH1 the README has a way in for people without an agent', () => {
 
 test('CL1 the summary counts places and says when there is nothing', () => {
   const f = { rule: 'MT-QUOTES', severity: 'LOW', location: 'p', measured: 'm', fix: 'f' };
-  assert.match(summary({ findings: [f, f] }), /1 thing to refine:\n\nFinishing touches\n {2}- Straight quotes where curly ones belong \(2 places\)/);
+  assert.match(summary({ findings: [f, f] }), /1 thing to refine:\n\nFinishing touches\n {2}- Some quotation marks or apostrophes are not the right ones \(2 places\)/);
   assert.match(summary({ findings: [] }), /nothing to refine/);
 });

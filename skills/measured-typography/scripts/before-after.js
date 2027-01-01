@@ -362,6 +362,7 @@ function parseArgs(argv) {
 }
 
 async function main(argv) {
+  if (argv.includes('--help') || argv.includes('-h')) { console.log(USAGE); return 0; }
   const opts = parseArgs(argv);
   const out = path.resolve(opts.out);
   const file = (name) => path.join(out, name);

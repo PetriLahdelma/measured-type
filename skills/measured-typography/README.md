@@ -1,6 +1,6 @@
 # Measured Type
 
-An agent skill for web typography: Bringhurst's rules in current CSS, with
+An agent skill for web typography: Bringhurst’s rules in current CSS, with
 scripts that measure line length and leading, zoom growth, contrast,
 colour-only links and tabular figures in a real browser, and font coverage
 and proportions in the font file. This folder is the skill
@@ -10,7 +10,7 @@ specs and evals live in the repository,
 
 ## Install
 
-As a Claude Code plugin, from the repository's marketplace:
+As a Claude Code plugin, from the repository’s marketplace:
 
 ```
 /plugin marketplace add PetriLahdelma/measured-type
@@ -37,7 +37,7 @@ calls them:
 
 - `page-audit.js` and `measure-line.js` open the page you name in a headless
   Chromium that Playwright downloads once (`npx playwright install chromium`,
-  about 150 MB) and fetch that page's own resources, nothing else.
+  about 150&nbsp;MB) and fetch that page’s own resources, nothing else.
 - `before-after.js` opens the page the same way and writes its words and
   pictures of it to a folder of its own, `.measured-type` unless you name
   another, which git ignores.
@@ -48,7 +48,7 @@ calls them:
 
 Nothing is sent anywhere and there is no telemetry. The only writes are the
 report on standard output, the folder `before-after.js` makes and, for
-`measure-line.js --css`, a temporary HTML file in the system's temporary
+`measure-line.js --css`, a temporary HTML file in the system’s temporary
 folder.
 
 ## Set up the measuring scripts
@@ -71,7 +71,7 @@ in styles.css and fix the HIGH findings. Measure the line length in the
 browser.* After that it loads on its own when a request touches how words and
 numbers sit on a page.
 
-## Licence
+## License
 
 The text (`SKILL.md`, `references/`) is CC BY-NC 4.0, because it adapts
 webtypography.net by Richard Rutter; the scripts are MIT. See [LICENSE](LICENSE).

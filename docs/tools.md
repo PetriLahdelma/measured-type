@@ -10,8 +10,8 @@ what could not be checked. Nothing is passed in silence.
 
 | Script | What it does |
 |---|---|
-| [`page-audit.js`](../skills/measured-typography/scripts/page-audit.js) | Audits a rendered page at 1280, 768 and 375px and at 200%, 400% and 500% zoom: reflow, characters per line, contrast in light and dark schemes, in form fields and word by word over pictures, the WCAG 1.4.12 spacing override, fonts that fell back, zoom growth, leading against the measured line length, links told apart by colour alone, an x-height floor beside the pixel one and the screen and product UI checks. `--baseline 8px` also checks a strict baseline grid: where each block's baselines land, more than 1px off is reported, with the line-height that caused it. The unit can be a custom property the page sets (`--baseline --u`, so it may change per breakpoint or region), checked at 1280, 768 and 375px, in one region (`--baseline-scope`) and to any tolerance (`--baseline-tolerance`). Text the page hides at load (closed details and dialogs, popovers, tab panels) is counted under Not verified; `--open` opens the native states first, `--click <selector>` (once or more) clicks what opens the page's own, and `--storage-state auth.json` loads a signed-in session. `--lite` lints instead when there is no browser |
-| [`lint-css.js`](../skills/measured-typography/scripts/lint-css.js) | Lints CSS, SCSS, Less, HTML, component style blocks, Tailwind classes (also inside `cn()`, `clsx()`, Vue `:class` and Svelte `class:`) and styles written in script (styled-components and Emotion templates, style objects), or only what a branch changed (`--diff`). Fluid sizes are evaluated at zoom, and a value behind `var(--token)` is checked with the token's value. No dependencies |
+| [`page-audit.js`](../skills/measured-typography/scripts/page-audit.js) | Audits a rendered page at 1280, 768 and 375px and at 200%, 400% and 500% zoom: reflow, characters per line, contrast in light and dark schemes, in form fields and word by word over pictures, the WCAG 1.4.12 spacing override, fonts that fell back, zoom growth, leading against the measured line length, links told apart by colour alone, an x-height floor beside the pixel one and the screen and product UI checks. `--baseline 8px` also checks a strict baseline grid: where each block’s baselines land, more than 1px off is reported, with the line-height that caused it. The unit can be a custom property the page sets (`--baseline --u`, so it may change per breakpoint or region), checked at 1280, 768 and 375px, in one region (`--baseline-scope`) and to any tolerance (`--baseline-tolerance`). Text the page hides at load (closed details and dialogs, popovers, tab panels) is counted under Not verified; `--open` opens the native states first, `--click <selector>` (once or more) clicks what opens the page’s own, and `--storage-state auth.json` loads a signed-in session. `--lite` lints instead when there is no browser |
+| [`lint-css.js`](../skills/measured-typography/scripts/lint-css.js) | Lints CSS, SCSS, Less, HTML, component style blocks, Tailwind classes (also inside `cn()`, `clsx()`, Vue `:class` and Svelte `class:`) and styles written in script (styled-components and Emotion templates, style objects), or only what a branch changed (`--diff`). Fluid sizes are evaluated at zoom, and a value behind `var(--token)` is checked with the token’s value. No dependencies |
 | [`before-after.js`](../skills/measured-typography/scripts/before-after.js) | Records a page before it is fine-tuned (`before`), then compares it (`after`): whether every word was kept at 1280 and 375px, with quotes, dashes and spaces set aside, and whether the typefaces changed. It draws an HTML sheet with both versions side by side at both widths and a PNG of the 1280px pair. `--selector` crops the pictures to one part of the page. Exits 1 when a word was added, dropped or replaced |
 | [`measure-line.js`](../skills/measured-typography/scripts/measure-line.js) | Counts characters per line of one selector, graphemes and columns counted correctly, and prints the rendered leading against the house floor for that length; `--solve 66` finds the `em` width that gives 66 |
 | [`estimate-measure.js`](../skills/measured-typography/scripts/estimate-measure.js) | Estimates characters per line without a browser, from a Chromium calibration of 30 faces |
@@ -33,7 +33,7 @@ column and half the rows left out:
 | MEDIUM | MT-TABULAR | `table.services` columns 3, 4 and 5 | 1 and 0 differ by 26.8% in width, so digits do not line up |
 | LOW | MT-CAPS-TRACKING | `p.eyebrow`, `p.kpi-label`, `th` | capitals at 11px with letter-spacing 0px (under 0.03em) |
 | LOW | MT-NUM-ALIGN | `table.services` columns 3, 4 and 5 | numbers of different lengths set text-align: left |
-| LOW | MT-TRUNCATE | `td > span.name` | "Authentication gateway for partner accounts" cut at 1280px |
+| LOW | MT-TRUNCATE | `td > span.name` | “Authentication gateway for partner accounts” cut at 1280px |
 | LOW | MT-UI-SIZE | `p.foot` | 10px interface text (house floor 12px) |
 
 Verdict: Block (9 HIGH).
@@ -62,7 +62,7 @@ you are in: pictures of the page, then each finding with what a reader
 notices, why it matters, what was measured and what to try. There are no rule
 tables and no verdict ([spec 0043](../specs/0043-command-and-by-hand.md)).
 
-It needs Node 20 or later and a browser: Playwright's Chromium if you have it,
+It needs Node 20 or later and a browser: Playwright’s Chromium if you have it,
 or else your own Chrome or Edge, in a fresh window without your sign-ins. The
 page is read on your computer and the report stays there. The first run also
 downloads the command and Playwright. To gate a build, use the scripts below,
@@ -124,7 +124,7 @@ finds what the other leaves alone:
 | `text-transform: uppercase` with no tracking | Measured Type |
 | `max-inline-size: 66ch` in Verdana, about 81 characters per line | Measured Type |
 
-A strict baseline grid splits the same way. Rhythmguard's
+A strict baseline grid splits the same way. Rhythmguard’s
 `editorial-baseline` presets keep spacing values on a 4 or 6 unit cadence in
 the source; whether the text then sits on the grid depends on the font that
 loads, so `page-audit.js --baseline` measures it in the browser

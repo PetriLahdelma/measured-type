@@ -18,8 +18,8 @@ tables) which file sets its size, leading, width and space.
 
 - **Find the canonical file.** Token JSON, CSS variables and a utility theme
   often hold the same values, and some of them are generated. Read the build
-  script or the project's own notes, edit the file the others come from and
-  rebuild them the project's way.
+  script or the project’s own notes, edit the file the others come from and
+  rebuild them the project’s way.
 - **Check that pages use it.** Search for the imports. A prose component that
   no page uses fixes nothing, however well it is set.
 - **Look for a second ladder.** Search pages and components for sizes that do
@@ -30,7 +30,7 @@ tables) which file sets its size, leading, width and space.
 
 ## 2. Choose the pages that will judge it
 
-Take the component's own demo page, if there is one, and three or more real
+Take the component’s own demo page, if there is one, and three or more real
 pages: one that shows the problem, one that is fine today and one that uses the
 component in another way (centred, in a card, in a table cell). Record each in
 a folder of its own, so that one does not replace another:

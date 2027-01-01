@@ -67,7 +67,7 @@ Mark paragraphs with a gap or with an indent, never both.
 **Look for** columns of numbers that do not line up.
 
 **Change** figures in tables to equal widths and align them at the end. In
-running text, old-style figures sit more quietly if your typeface has them.
+running text, oldstyle figures sit more quietly if your typeface has them.
 
 ```css
 td.number, th.number { font-variant-numeric: lining-nums tabular-nums; text-align: end; }
@@ -87,7 +87,7 @@ have their own quotation marks.
 | Typed | Set | Where |
 |---|---|---|
 | `"word"` | “word” | quotations |
-| `it's` | it’s | apostrophes |
+| `it's` | it’s | apostrophes, also at the start: ’90s, ’til |
 | `1990-2004` | 1990–2004 | ranges |
 | `-5` | −5 | minus |
 | `30 x 40` | 30 × 40 | sizes |
@@ -142,4 +142,4 @@ npx github:PetriLahdelma/measured-type https://example.com
 
 The reasons behind each step are in the
 [rules](../skills/measured-typography/references/rules.md), which follow
-Robert Bringhurst's *The Elements of Typographic Style*.
+Robert Bringhurst’s *The Elements of Typographic Style*.

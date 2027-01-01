@@ -26,7 +26,7 @@ Every number below was measured in Chromium at a 1280px window, with
 | Prose figures | lining | oldstyle | text figures sit with the lowercase (3.2.1) |
 | Acronyms | full caps | spaced small caps | real `smcp` glyphs, with synthesis switched off (3.2.2, 2.1.9) |
 | Punctuation | straight quotes, hyphen in (1990-2004) | curly quotes, en dash in (1990–2004) | typesetting, not typewriting |
-| Number and unit | breakable space | no-break space | "10 km" never splits across lines (2.4.6) |
+| Number and unit | breakable space | no-break space | “10 km” never splits across lines (2.4.6) |
 | Root size | `62.5%` | untouched | the 10px trick forces every size to be restated (3.1.1) |
 | Sides | physical | logical | the RTL edition becomes a content change (see `logical-and-language.md`) |
 
@@ -34,8 +34,8 @@ Every number below was measured in Chromium at a 1280px window, with
 
 The words, the order and the markup structure are the same; the only content
 edits are the ones a typesetter makes: quotes, dashes, the minus sign, hard
-spaces, `abbr` and the table's `scope` attributes.
+spaces, `abbr` and the table’s `scope` attributes.
 
-The reasoning follows Robert Bringhurst's *The Elements of Typographic Style*
-and the rule order of Richard Rutter's webtypography.net. Measured Type is not
+The reasoning follows Robert Bringhurst’s *The Elements of Typographic Style*
+and the rule order of Richard Rutter’s webtypography.net. Measured Type is not
 affiliated with or endorsed by either.
