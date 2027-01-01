@@ -18,6 +18,13 @@ each change has a spec in [`specs/`](specs/).
 - To stay inside its word limit, `SKILL.md` no longer describes the two fluid
   forms that `type-scale.js --fit` prints. `rules.md` §3.1.1 still does.
 
+### Fixed
+
+- `MT-PUNCT` reports inches on their own, such as `27"`, in the source lint and
+  the rendered audit (spec 0041). Two of them in one line are no longer taken
+  for a quotation. A quote that closes after a number, as in `"born in 1990"`,
+  is not reported.
+
 ## 1.11.0 (26 December 2026)
 
 A fine-tune pass for a page that already works, and a before and after of
