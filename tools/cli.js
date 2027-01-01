@@ -14,7 +14,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { audit } = require('../skills/measured-typography/scripts/page-audit.js');
-const { MARK, html, summary } = require('./report.js');
+const { HEAD, html, summary } = require('./report.js');
 
 const USAGE = 'usage: measured-type <address or file.html> [--out measured-type-report.html]';
 class UsageError extends Error {}
@@ -27,7 +27,9 @@ function target(arg) {
     return pathToFileURL(path.resolve(arg)).href;
   }
   if (/^localhost(:\d+)?(\/|$)|^127\.0\.0\.1(:\d+)?(\/|$)/i.test(arg)) return `http://${arg}`;
-  if (/^[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}(:\d+)?(\/\S*)?$/i.test(arg) && !/\.html?$/i.test(arg)) return `https://${arg}`;
+  // A bare page.html is a file that is missing; example.com/page.html is an address.
+  const host = /^([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})(?::\d+)?(?:[/?#]\S*)?$/i.exec(arg);
+  if (host && !/\.html?$/i.test(host[1])) return `https://${arg}`;
   throw new UsageError(`${arg} is not a file here or a web address`);
 }
 
@@ -41,7 +43,7 @@ async function launch(chromium = require('playwright').chromium) {
 
 // A report may replace an earlier report, and no other file.
 function checkOut(out) {
-  if (fs.existsSync(out) && (fs.statSync(out).isDirectory() || !fs.readFileSync(out, 'utf8').includes(MARK))) {
+  if (fs.existsSync(out) && (fs.statSync(out).isDirectory() || !fs.readFileSync(out, 'utf8').startsWith(HEAD))) {
     throw new UsageError(`${out} is there already and is not a report: choose another name with --out`);
   }
 }

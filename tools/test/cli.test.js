@@ -66,9 +66,10 @@ test('CL3 every rule in the catalogue has plain words, and no rule that is gone 
 
 test('CL4 an address needs no https, a file wins over an address, and a mistake is named with exit 2', () => {
   assert.equal(target('example.com/post'), 'https://example.com/post');
+  for (const a of ['example.com/post.html', 'example.com?lang=en', 'example.com#section', 'example.com:8080/a?b=c']) assert.equal(target(a), `https://${a}`);
   assert.equal(target('localhost:3000'), 'http://localhost:3000');
   assert.match(target(PAGE), /^file:/);
-  for (const [args, re] of [[[], /usage/], [['missing.html'], /not a file here/], [['.'], /is a folder/], [['page.html', '--nope'], /unknown option/]]) {
+  for (const [args, re] of [[[], /usage/], [['missing.html'], /not a file here/], [['pages/missing.html'], /not a file here/], [['.'], /is a folder/], [['page.html', '--nope'], /unknown option/]]) {
     const r = run(...args);
     assert.equal(r.status, 2, args.join());
     assert.match(r.stderr, re);
@@ -82,6 +83,18 @@ test('CL4 a file that is not a report is never replaced', () => {
   assert.equal(r.status, 2);
   assert.match(r.stderr, /choose another name/);
   assert.equal(fs.readFileSync(mine, 'utf8'), 'mine');
+  // Nor is one that only mentions the mark of a report, such as the program's own source.
+  const source = read('tools/report.js');
+  fs.writeFileSync(mine, source);
+  assert.equal(run('page.html', '--out', 'mine.html').status, 2);
+  assert.equal(fs.readFileSync(mine, 'utf8'), source);
+});
+
+test('CL1 every place keeps its measurement and its fix, those past the fourth in a list that opens', () => {
+  const findings = Array.from({ length: 7 }, (_, k) => ({ rule: 'MT-CONTRAST', severity: 'HIGH', location: `p.n${k}`, measured: `m${k}`, fix: `f${k}` }));
+  const out = html({ findings, notVerified: [] }, { name: 'x' });
+  for (const { location, measured, fix } of findings) for (const part of [location, `Measured: ${measured}`, `Try: ${fix}`]) assert.ok(out.includes(part), part);
+  assert.match(out, /<details>\n<summary>3 more<\/summary>/);
 });
 
 test('CL5 without Playwright\'s Chromium the command uses Chrome or Edge, and says what to do when there is neither', async () => {

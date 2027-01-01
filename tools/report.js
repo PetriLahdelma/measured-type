@@ -1,7 +1,8 @@
 /** The readable report of the measured-type command (spec 0043). */
 const PLAIN = require('./plain.js');
 
-const MARK = '<!-- measured-type report -->';
+// How every report starts, so that a later run can tell one from another file.
+const HEAD = '<!doctype html>\n<!-- measured-type report -->\n';
 const GUIDE = 'https://github.com/PetriLahdelma/measured-type/blob/main/docs/by-hand.md';
 const GROUPS = [
   ['HIGH', 'Start here', 'Some readers cannot read or reach these words.'],
@@ -30,23 +31,22 @@ const count = (n) => `${n} thing${n === 1 ? '' : 's'} to refine`;
 
 function html(report, { name, pictures = [] }) {
   const all = items(report.findings);
+  const place = (p) => `<li><p class="where"><code>${esc(p.location)}</code></p>
+<p>Measured: ${esc(p.measured)}</p>
+<p>Try: ${esc(p.fix)}</p></li>`;
+  const list = (places) => `<ul>\n${places.map(place).join('\n')}\n</ul>`;
+  // The first places are open; the rest are one click away, each with its own measurement and fix.
   const item = (it) => `<article>
 <h3>${esc(it.title)}</h3>
 <p>${esc(it.why)}</p>
-<ul>
-${it.places.slice(0, PLACES).map((p) => `<li><p class="where"><code>${esc(p.location)}</code></p>
-<p>Measured: ${esc(p.measured)}</p>
-<p>Try: ${esc(p.fix)}</p></li>`).join('\n')}
-</ul>
-${it.places.length > PLACES ? `<p>And ${it.places.length - PLACES} more like ${it.places.length - PLACES === 1 ? 'it' : 'these'}.</p>\n` : ''}<p class="id">${esc(it.rule)}</p>
+${list(it.places.slice(0, PLACES))}
+${it.places.length > PLACES ? `<details>\n<summary>${it.places.length - PLACES} more</summary>\n${list(it.places.slice(PLACES))}\n</details>\n` : ''}<p class="id">${esc(it.rule)}</p>
 </article>`;
   const groups = GROUPS.map(([severity, title, lead]) => {
     const own = all.filter((it) => it.severity === severity);
     return own.length ? `<section>\n<h2>${title}</h2>\n<p>${lead}</p>\n${own.map(item).join('\n')}\n</section>` : '';
   }).filter(Boolean).join('\n');
-  return `<!doctype html>
-${MARK}
-<html lang="en">
+  return `${HEAD}<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -63,6 +63,8 @@ h3 { margin-block: 2.25rem 0.375rem; font-size: 1.1875rem; line-height: 1.3; fon
 p { text-wrap: pretty; }
 ul { margin-block-start: 0.75rem; padding-inline-start: 1.25rem; }
 li + li { margin-block-start: 0.75rem; }
+details { margin-block-start: 0.75rem; }
+summary { cursor: pointer; }
 code { font: 0.875em/1.4 ui-monospace, Menlo, "DejaVu Sans Mono", monospace; }
 .id { margin-block-start: 0.5rem; color: #5f5e58; font-size: 0.875rem; }
 .pictures { display: grid; grid-template-columns: 3fr 1fr; gap: 1rem; align-items: start; margin-block-start: 2rem; }
@@ -99,4 +101,4 @@ function summary(report) {
   }).join('')}`;
 }
 
-module.exports = { MARK, html, summary };
+module.exports = { HEAD, html, summary };
