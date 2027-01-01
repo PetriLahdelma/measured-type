@@ -25,7 +25,7 @@ Keep these unless the request says otherwise:
   in the report with the fix, so the owner can decide.
 - **The project's own system.** Change the token or the shared rule where the
   size, leading or space comes from, not one page's copy of it. If other pages
-  use it, say so before changing it.
+  use it, say so before changing it and follow `design-system.md`.
 
 Record the page before the first edit:
 

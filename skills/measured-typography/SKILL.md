@@ -79,7 +79,7 @@ them, and LTR should never be why an RTL or vertical edition breaks.
   format numbers with
   `Intl.NumberFormat(locale)`, not hand-written strings.
 
-Details, language tables and code: `references/logical-and-language.md`.
+Details: `references/logical-and-language.md`.
 
 ## 4. Workflows
 
@@ -96,6 +96,11 @@ words and the colours; do not lead with findings.
 2. Follow the passes in `references/fine-tune.md`, in order.
 3. `node scripts/before-after.js after <page>` checks that every word was kept
    and draws the pair. Look at it, then report the changes and why.
+
+### Tuning a design system
+
+For tokens, shared components or repeated problems. Find the source, tune it,
+compare the pages that inherit it: `references/design-system.md`.
 
 ### Setting reading text
 
@@ -143,10 +148,8 @@ When the request fixes both ends (say 32px on a phone and 60px on a desktop),
 keep the requested sizes: do not quietly shrink the desktop size to pass zoom,
 and do not ship a ramp that fails it. `node scripts/type-scale.js --fit 2rem:3.75rem`
 prints the plain ramp and two forms that keep both sizes and pass the 1.6×
-bar: an early max (the ramp ends sooner, so every screen from about 840px gets
-the full size) and two slopes (`clamp(min, min(steep, gentle), max)`, steep up
-to 640px and gentle after it). Pick one, say which and why, and give the
-growth at 200% on narrower windows from its table.
+bar: an early max and two slopes (`rules.md` §3.1.1). Say which you
+chose and why, with the growth at 200% on narrower windows from its table.
 
 ### Auditing existing CSS or a page
 
@@ -208,6 +211,7 @@ last two. Read it before aesthetic choices or a review with a point of view.
 | `scripts/font-features.py` | before enabling `onum`, `smcp`, `c2sc`, `case`, `tnum` or any `font-feature-settings`; `--metrics` when pairing faces |
 | `references/taste.md` | choosing or pairing faces, display and dark-mode text, a review for quality |
 | `references/fine-tune.md` | making a decent page better |
+| `references/design-system.md` | tuning shared type |
 | `references/audit.md` | any review: running the tools, severities, verdict, report and the rule catalogue |
 | `references/screen-and-ui.md` | inline code, icons beside labels, form fields, text over pictures, heading hierarchy, kerning, thin weights, light text on dark |
 | `references/product-ui.md` | dashboards and data tables: number columns, labels, badges and status text, truncation |
