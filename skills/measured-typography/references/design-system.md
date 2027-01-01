@@ -39,6 +39,9 @@ a folder of its own, so that one does not replace another:
 node scripts/before-after.js before <page> --out .measured-type/<name>
 ```
 
+The script draws 1280 and 375px only. Take a screenshot of each page at 768px
+as well, before the first edit, or step 4 has nothing to compare there.
+
 ## 3. Tune from tokens to components
 
 Work down the table. Each layer sets only what belongs to it, and a change goes
@@ -58,8 +61,10 @@ in the highest layer where it is right for everything below.
   long text without one, that is the finding: give them the container.
 - **Change a size and its line height together.** Where both are fluid
   tokens, refit both over the widths the system already uses:
-  `node scripts/type-scale.js --fit 2rem:3.5rem --viewports 375:1280`. The ends
-  stay the same, so judge the new form at 768px before keeping it.
+  `node scripts/type-scale.js --fit 2rem:3.5rem --viewports 375:1280`. Run
+  it again with the two ends of the line height and use that result as the
+  `line-height` token, in the same form. The ends stay the same, so judge the
+  new form at 768px before keeping it.
 - **Change one layer at a time** and compare before the next, so that a page
   that got worse points to its cause.
 
