@@ -4,6 +4,15 @@ Notable changes to Measured Type. Each release has full notes on the
 [releases page](https://github.com/PetriLahdelma/measured-type/releases), and
 each change has a spec in [`specs/`](specs/).
 
+## Unreleased
+
+### Fixed
+
+- `MT-PUNCT` reports inches on their own, such as `27"`, in the source lint and
+  the rendered audit (spec 0040). Two of them in one line are no longer taken
+  for a quotation. A quote that closes after a number, as in `"born in 1990"`,
+  is not reported.
+
 ## 1.11.0 (26 December 2026)
 
 A fine-tune pass for a page that already works, and a before and after of
