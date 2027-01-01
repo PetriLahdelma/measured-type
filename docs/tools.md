@@ -50,6 +50,26 @@ and 80 011 end at different edges even in a column of their own:
 </picture>
 </p>
 
+## One command, without an agent
+
+```bash
+npx github:PetriLahdelma/measured-type https://example.com
+npx github:PetriLahdelma/measured-type page.html --out report.html
+```
+
+It runs `page-audit.js` and writes `measured-type-report.html` in the folder
+you are in: pictures of the page, then each finding with what a reader
+notices, why it matters, what was measured and what to try. There are no rule
+tables and no verdict ([spec 0043](../specs/0043-command-and-by-hand.md)).
+
+It needs Node 20 or later and a browser: Playwright's Chromium if you have it,
+or else your own Chrome or Edge, in a fresh window without your sign-ins. The
+page is read on your computer and the report stays there. The first run also
+downloads the command and Playwright. To gate a build, use the scripts below,
+which have exit codes for it.
+
+[Tune a page by hand](by-hand.md) covers the same ground with no tools at all.
+
 ## Without a browser
 
 `lint-css.js` and `estimate-measure.js` need only Node, no `npm install`:

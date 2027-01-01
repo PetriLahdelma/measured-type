@@ -1,8 +1,23 @@
 {
-  "name": "measured-type-repo",
+  "name": "measured-type",
+  "version": "1.11.0",
   "private": true,
-  "description": "Repository tooling for Measured Type. The skill and its own package live in skills/measured-typography.",
+  "description": "Checks the type on a web page and writes a report in plain words. The agent skill lives in skills/measured-typography.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PetriLahdelma/measured-type.git"
+  },
+  "bin": {
+    "measured-type": "tools/cli.js"
+  },
+  "files": [
+    "tools/cli.js",
+    "tools/report.js",
+    "tools/plain.js",
+    "skills/measured-typography/scripts/*.js",
+    "LICENSE-MIT.txt"
+  ],
   "engines": {
     "node": ">=20"
   },
@@ -10,5 +25,8 @@
     "gate": "node tools/gate.js",
     "prose": "node tools/prose-check.js",
     "test:tools": "node --test tools/test/*.test.js"
+  },
+  "dependencies": {
+    "playwright": "1.64.1"
   }
 }
