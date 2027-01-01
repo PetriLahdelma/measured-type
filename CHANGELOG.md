@@ -28,9 +28,26 @@ each change has a spec in [`specs/`](specs/).
   (spec 0044).
 - `npm run prose` finds straight quotes and American spellings in the live
   documents of this repository (spec 0044).
+- The rendered audit reports a page that blocks zoom (`MT-VIEWPORT-ZOOM`). Only
+  the linter did, so `page-audit.js` and the command approved such a page (spec
+  0046).
+- Contrast is also measured at 375px, in drawings (SVG) and by
+  `-webkit-text-fill-color`; links told apart by colour are also judged in the
+  dark scheme (spec 0046). A page that passed before can have new findings.
+- `audit.md` lists the WCAG criteria the audit covers and those it does not.
+  The references say how to make a scrolling table work from the keyboard, how
+  to keep ornaments quiet in a screen reader and why an underline should be a
+  real one (spec 0046).
 
 ### Changed
 
+- **A page with no `lang`, or one that is no language tag, is HIGH instead of
+  MEDIUM** (`MT-LANG`), because it fails WCAG 3.1.1. The verdict for such a page
+  is now Block and the exit code 1 (spec 0046).
+- The label of a disabled control no longer needs contrast, as WCAG 1.4.3 says,
+  and neither does a bar or slash that only keeps links apart (spec 0046).
+- Hovered, focused and pressed states, and words drawn by `::before` and
+  `::after`, are listed under Not verified (spec 0046).
 - The report of the `measured-type` command follows the reader’s light or dark
   scheme. It names the page and the day, counts each group at the top, sets
   each measurement and its fix apart and shows a swatch beside every colour.

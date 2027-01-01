@@ -219,9 +219,14 @@ Avoid wide chasms the eye cannot cross and rows of dot leaders.
 
 ```css
 .toc li { display: flex; gap: 0.5em; }
-.toc .page::before { content: "\2022"; margin-inline-end: 0.5em; }  /* note the backslash */
+.toc .page::before { content: "\2022"; content: "\2022" / ""; margin-inline-end: 0.5em; }  /* note the backslash */
 .toc .page { font-variant-numeric: oldstyle-nums proportional-nums; }
 ```
+
+A screen reader may read a drawn ornament aloud. [The text after the
+slash](https://developer.chrome.com/docs/modern-web-guidance/guides/accessibility/accessible-generated-content)
+is what it reads instead, here nothing; a browser that does not know the slash
+keeps the line before it. Words the reader needs belong in the HTML.
 
 When numbers must align in a column (a price list), use
 `font-variant-numeric: tabular-nums` and keep the column close to its labels.
@@ -765,7 +770,10 @@ of the first line in small caps if you want the classic opening.
 
 **Underlines.** For links in text, `text-underline-offset: 0.15em`,
 `text-decoration-thickness: from-font` or `0.06em`, and
-`text-decoration-skip-ink: auto` so descenders are not struck through.
+`text-decoration-skip-ink: auto` so descenders are not struck through. Use a
+real underline, not a `box-shadow` or a gradient drawn to look like one: in
+[forced colours](https://www.w3.org/TR/css-color-adjust-1/), which some
+low-vision readers turn on, the browser removes both.
 
 **Hanging punctuation.** `hanging-punctuation: first last` (Safari only) hangs
 opening quotes into the margin. Elsewhere, a pull quote can hang its opening

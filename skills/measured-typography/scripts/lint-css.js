@@ -376,25 +376,24 @@ function lintHtml(source, file, opts, out) {
     .map((h) => h && (h[1] ?? h[2] ?? h[3]))
     .filter(Boolean);
   if (links.length) opts.skipped.push(`stylesheets linked from ${path.basename(file)} (${links.join(', ')}): lint them directly, or run page-audit.js --lite, which follows local ones`);
-  const meta = /<meta[^>]+name=["']viewport["'][^>]*>/i.exec(source);
+  // Spec 0046 AX1: the attributes come in any order, quoted or not; the last viewport meta is in force.
+  const meta = [...source.matchAll(/<meta\b[^>]*>/gi)].filter((m) => /\sname\s*=\s*["']?viewport\b/i.test(m[0])).pop();
   if (meta) {
-    const content = (/content=["']([^"']*)["']/i.exec(meta[0]) || [])[1] || '';
-    const max = /maximum-scale\s*=\s*([\d.]+)/i.exec(content);
-    if (/user-scalable\s*=\s*(no|0)/i.test(content) || (max && parseFloat(max[1]) < 2)) {
-      out.push({ rule: 'MT-VIEWPORT-ZOOM', severity: 'HIGH', file, line: lineAt(meta.index), measured: `viewport ${content}`, fix: 'width=device-width, initial-scale=1' });
-    }
+    const c = /\scontent\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(meta[0]);
+    const content = (c && (c[1] ?? c[2] ?? c[3])) || '';
+    if (blocksZoom(content)) out.push({ rule: 'MT-VIEWPORT-ZOOM', severity: 'HIGH', file, line: lineAt(meta.index), measured: `viewport ${content}`, fix: 'width=device-width, initial-scale=1' });
   }
   // Spec 0022 L1, L2: a document needs a lang, and a lang must be a language tag. lang on script,
   // style and template names a source language (ts, scss, pug), not a human one.
   const htmlTag = /<html\b[^>]*>/i.exec(source);
   if (htmlTag && !/\slang\s*=\s*["']?[^"'\s>]/i.test(htmlTag[0])) {
-    out.push({ rule: 'MT-LANG', severity: 'MEDIUM', file, line: lineAt(htmlTag.index), measured: '<html> has no lang: no hyphenation dictionary, quotes, locl forms or screen-reader voice', fix: '<html lang="en"> (the language of the page), and lang on every passage in another language' });
+    out.push({ rule: 'MT-LANG', severity: 'HIGH', file, line: lineAt(htmlTag.index), measured: '<html> has no lang: no hyphenation dictionary, quotes, locl forms or screen-reader voice', fix: '<html lang="en"> (the language of the page), and lang on every passage in another language' });
   }
   for (const m of source.matchAll(/<([a-z][\w-]*)\b[^>]*?\slang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
     const value = (m[2] ?? m[3] ?? m[4]).trim();
     // An empty lang means "unknown language", valid on any element but <html>, which L1 reports.
     if (/^(script|style|template)$/i.test(m[1]) || !value || isLanguageTag(value)) continue;
-    out.push({ rule: 'MT-LANG', severity: 'MEDIUM', file, line: lineAt(m.index), measured: `lang="${value}" on <${m[1].toLowerCase()}> is not a language tag`, fix: languageTagFix(value) });
+    out.push({ rule: 'MT-LANG', severity: /^html$/i.test(m[1]) ? 'HIGH' : 'MEDIUM', file, line: lineAt(m.index), measured: `lang="${value}" on <${m[1].toLowerCase()}> is not a language tag`, fix: languageTagFix(value) });
   }
   const blank = (s) => s.replace(/[^\n]/g, ' ');
   const text = source
@@ -408,6 +407,12 @@ function lintHtml(source, file, opts, out) {
     .replace(/&(lsquo|#8216|#x2018|rsquo|#8217|#x2019|ordm|#186|#xba|#730|#x2da|nbsp|#160|#xa0);/gi, (m, n) => SIGNS[n.toLowerCase()]);
   const textLineAt = lineIndex(text);
   for (const f of textFindings(text)) out.push({ rule: f.rule, severity: 'LOW', file, line: textLineAt(f.index), measured: f.measured, fix: f.fix });
+}
+
+// Spec 0046 AX1: does a viewport meta keep the reader from zooming to 200% (WCAG 1.4.4)?
+function blocksZoom(content) {
+  const max = /maximum-scale\s*=\s*([\d.]+)/i.exec(content);
+  return /user-scalable\s*=\s*(no|0)/i.test(content) || Boolean(max && parseFloat(max[1]) < 2);
 }
 
 // A BCP 47 tag the platform can canonicalize, whose language subtag is a real code (two or three
@@ -1042,4 +1047,4 @@ if (require.main === module) {
   process.stdout.write(`${opts.json ? JSON.stringify(report, null, 2) : toMarkdown(report)}\n`, () => process.exit(report.verdict === 'Nothing checked' ? 2 : report.findings.some((f) => f.severity === 'HIGH') ? 1 : 0));
 }
 
-module.exports = { parseCss, evaluator, zoomProfile, lint, toMarkdown, verdictOf, textFindings, isLanguageTag, languageTagFix };
+module.exports = { parseCss, evaluator, zoomProfile, lint, toMarkdown, verdictOf, textFindings, isLanguageTag, languageTagFix, blocksZoom };

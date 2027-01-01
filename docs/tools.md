@@ -70,6 +70,10 @@ which have exit codes for it.
 
 [Tune a page by hand](by-hand.md) covers the same ground with no tools at all.
 
+It is a report about type, not an accessibility audit.
+[What it covers of WCAG](../skills/measured-typography/references/audit.md#what-this-covers-of-wcag)
+lists the criteria it measures and the ones it leaves to you.
+
 ## Without a browser
 
 `lint-css.js` and `estimate-measure.js` need only Node, no `npm install`:

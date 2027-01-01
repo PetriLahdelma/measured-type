@@ -63,9 +63,9 @@ test('V1 the rendered audit and lite mode count MEDIUM rows the same way', async
 
 test('L1 a document without lang on <html> is MT-LANG, in the source and in the rendered page', async () => {
   const html = page(`<p>${PROSE}</p>`, '', null);
-  assert.ok(find(lintOne('l1.html', html), 'MT-LANG', 'MEDIUM').length, 'lint missed it');
+  assert.ok(find(lintOne('l1.html', html), 'MT-LANG', 'HIGH').length, 'lint missed it');
   const r = await run('l1.html', html);
-  assert.ok(find(r, 'MT-LANG', 'MEDIUM').some((f) => /no lang/.test(f.measured)), JSON.stringify(r.findings));
+  assert.ok(find(r, 'MT-LANG', 'HIGH').some((f) => /no lang/.test(f.measured)), JSON.stringify(r.findings));
   assert.equal(find(lintOne('l1-ok.html', page(`<p>${PROSE}</p>`)), 'MT-LANG').length, 0);
 });
 

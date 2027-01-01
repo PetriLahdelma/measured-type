@@ -159,7 +159,9 @@ dark OS will restyle a page the reader set to light.
 - Link underlines with offset and skip-ink; visited states where useful.
 - Bullets and numbers hang outside the text block so the text edge stays
   clean (`list-style-position: outside` with the list aligned to the text
-  edge rather than indented).
+  edge rather than indented). If you take the markers away with
+  `list-style: none`, add `role="list"`: Safari [stops announcing the
+  list](https://bugs.webkit.org/show_bug.cgi?id=170179), on purpose.
 - Focus and hover states that never change the text’s size or weight (no
   layout jump); use colour, underline or outline.
 - Fonts that load without jumping: metric-matched fallbacks with `size-adjust`

@@ -52,7 +52,7 @@ const measure = async (file, selector) => {
 
 test('R1 a page with lang="en_US" is audited to the end and reports MT-LANG', async () => {
   const r = await run('r1-lang-underscore.html');
-  assert.ok(find(r, 'MT-LANG', 'MEDIUM').some((f) => /en_US/.test(f.measured)), JSON.stringify(r.findings));
+  assert.ok(find(r, 'MT-LANG', 'HIGH').some((f) => /en_US/.test(f.measured)), JSON.stringify(r.findings));
 });
 
 const serve = (status, body) => new Promise((resolve) => {

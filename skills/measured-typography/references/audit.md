@@ -9,6 +9,7 @@ the code look the same in the report.
 
 - Running the tools: what each script reads and when to use which
 - Severity: HIGH, MEDIUM and LOW
+- What this covers of WCAG: the criteria measured, and those left to you
 - Verdict: Block, “Approve, N to fix” and Approve
 - Report shape: one row per root cause, grouped by severity
 - Rule catalogue: every rule ID with its severity, check and source
@@ -64,6 +65,27 @@ reader, not from how sure the reviewer feels.
 A house style decides LOW findings. Never raise a preference to MEDIUM because
 it is yours.
 
+## What this covers of WCAG
+
+This is a type audit, not an accessibility audit. Say so when someone asks
+whether a page is accessible: an Approve here means that the text passed the
+checks below, no more.
+
+| Criterion | What is measured |
+|---|---|
+| 1.4.1 Use of colour | links in running text (`MT-LINK-COLOUR`) |
+| 1.4.3 Contrast | text, placeholders and text in drawings (`MT-CONTRAST`) |
+| 1.4.4 Resize text | `MT-ZOOM-VW`, `MT-VIEWPORT-ZOOM`, `MT-TRUNCATE` at 200% |
+| 1.4.10 Reflow | `MT-REFLOW` at 320 CSS px |
+| 1.4.12 Text spacing | `MT-TEXT-SPACING` at 1280px |
+| 3.1.1 Language of page | a `lang` that is a language tag, not that it is the right one |
+| 3.1.2 Language of parts | passages in another script only (`MT-LANG`) |
+
+Nothing here looks at text alternatives, names and roles, heading markup,
+keyboard use, focus, target size, motion or the contrast of borders and icons
+(1.4.11). Those need an accessibility checker and a person with a keyboard and
+a screen reader.
+
 ## Verdict
 
 End every audit with one line:
@@ -105,11 +127,11 @@ Static rules come from `scripts/lint-css.js`; rendered rules from
 |---|---|---|---|
 | MT-REFLOW | HIGH | Page scrolls sideways at 320 CSS px (400% zoom of 1280) or at 375px, or text runs past the inline-end edge where hidden overflow stops the scroll (text placed off-screen until focus, such as a skip link, is not counted) | WCAG 1.4.10, §2.1.2 |
 | MT-ZOOM-VW | HIGH | `font-size` from `vw`/`vi` with no `rem`/`em` term, or any rendered text that reaches 2× at no zoom level checked (200% and 500% on a 1280px window) | WCAG 1.4.4, §3.1.1 |
-| MT-VIEWPORT-ZOOM | HIGH | `user-scalable=no` or `maximum-scale` below 2 in the viewport meta | WCAG 1.4.4 |
+| MT-VIEWPORT-ZOOM | HIGH | `user-scalable=no` or `maximum-scale` below 2 in the viewport meta, in the source and in the rendered page | WCAG 1.4.4 |
 | MT-ROOT-PX | MEDIUM | `font-size` in `px` on `html` or `:root`: overrides the reader’s default (a percentage under 100% is LOW). A convention: zoom still works and no WCAG criterion requires the default size | §3.1.1 |
-| MT-CONTRAST | HIGH | Text contrast under 4.5:1 (3:1 for 24px, or 18.66px bold), translucent grounds laid over what is beneath them; the ground is what is painted under the text at its position, a layer that is not its ancestor included, and the canvas for the page’s colour scheme where nothing is. What a field shows (a value, a placeholder) counts as text. Over a picture each word is measured against the pixels beside its letters, at 1280 and 375px | WCAG 1.4.3 (`screen-and-ui.md`) |
-| MT-LINK-COLOUR | HIGH | A link in running text told apart by colour alone (no visible underline, border, background, weight, style, family or raised position) and under 3:1 against the text around it; at 3:1 or more, its hover and focus cue is listed under Not verified | WCAG 1.4.1 (F73, G183) |
-| MT-TEXT-SPACING | HIGH | Text the 1.4.12 spacing override pushes out of its box, measured per axis, or spilling text that meets the next block’s text (an axis that scrolls loses nothing; boxes that already clip, such as screen-reader text or a closed panel, are hidden by design) | WCAG 1.4.12 |
+| MT-CONTRAST | HIGH | Text contrast under 4.5:1 (3:1 for 24px, or 18.66px bold), translucent grounds laid over what is beneath them; the ground is what is painted under the text at its position, a layer that is not its ancestor included, and the canvas for the page’s colour scheme where nothing is. What a field shows (a value, a placeholder) counts as text, and so does text in a drawing (its `fill`, on the shape under it). Measured at 1280px in both colour schemes and at 375px. Over a picture each word is measured against the pixels beside its letters, at 1280 and 375px | WCAG 1.4.3 (`screen-and-ui.md`) |
+| MT-LINK-COLOUR | HIGH | A link in running text told apart by colour alone (no visible underline, border, background, weight, style, family or raised position) and under 3:1 against the text around it; at 3:1 or more, its hover and focus cue is listed under Not verified. Both colour schemes | WCAG 1.4.1 (F73, G183) |
+| MT-TEXT-SPACING | HIGH | Text the 1.4.12 spacing override, at 1280px, pushes out of its box, measured per axis, or spilling text that meets the next block’s text (an axis that scrolls loses nothing; boxes that already clip, such as screen-reader text or a closed panel, are hidden by design) | WCAG 1.4.12 |
 | MT-MEASURE-LONG | MEDIUM | Reading text averages over 75 characters per full line | §2.1.2 (measured) |
 | MT-LH-LENGTH | MEDIUM | `line-height` as a length on an element that has children | §2.2.1 |
 | MT-LH-TIGHT | MEDIUM | Unitless `line-height` under 1.3 on body text in the source; rendered, leading under the house floor for the measured line length (1.3 up to 45 characters, 1.4 from 60, `normal` included; CJK skipped) | §2.2.1 (house band) |
@@ -134,7 +156,7 @@ Static rules come from `scripts/lint-css.js`; rendered rules from
 | MT-RANGE | LOW | Hyphen in a number range (`1990-2004`), in the source and in the rendered text | punctuation |
 | MT-QUOTES | LOW | Straight quotes and apostrophes in text, in the source and in the rendered text; rendered, also a mark that does not open quotes in the text’s language (`“` in Finnish, Swedish or German, `„` in English; en, fi, sv, de and fr are judged), and an opening quote where an apostrophe belongs (`‘90s`, `‘til`) unless a closing one follows | punctuation, `logical-and-language.md` |
 | MT-PUNCT | LOW | Two hyphens for a dash, three full stops for an ellipsis, `x` between numbers for `×`, straight quotes for primes (`5'11"`, `27"`), `(c)` before a year or name, `(TM)` and `(R)` after a word, º or ˚ for the degree sign before C or F, a breaking space after ¶ or § before a number; a flag such as `--verbose`, a hex `0x1F` and a Swiss `1'000` are exempt | punctuation, `taste.md` |
-| MT-LANG | MEDIUM | `<html>` without `lang`; a `lang` that is not a language tag (`en_US`); rendered, text mostly in another script than its `lang` declares (20 letters or more, over 60%). Languages written in two scripts are exempt; Latin text under the wrong Latin-script language is listed as not verified | `logical-and-language.md` |
+| MT-LANG | HIGH | `<html>` without `lang`, or with one that is not a language tag (`en_US`). MEDIUM on a passage with such a tag and, rendered, on text mostly in another script than its `lang` declares (20 letters or more, over 60%). Languages written in two scripts are exempt; Latin text under the wrong Latin-script language is listed as not verified | WCAG 3.1.1, 3.1.2 (`logical-and-language.md`) |
 | MT-NUM-BREAK | MEDIUM | A price, a number and its unit or a price and its period broken across lines at 1280, 768, 375 or 320px (`29 €`, `250 GB`, `€29 / month`) | §2.4.6, §2.1.4 |
 | MT-BOLD-SYNTH | MEDIUM | Bold drawn by thickening a lighter face: a sample drawn with and without `font-synthesis-weight: none` differs in ink | §2.1.9 |
 | MT-ITALIC-SYNTH | MEDIUM | Italic drawn as a slanted roman, by the same ink test with `font-synthesis-style: none` | §2.1.9 |
@@ -164,12 +186,13 @@ Static rules come from `scripts/lint-css.js`; rendered rules from
 
 Anything a check cannot compute is listed under **Not verified**, never passed
 in silence: colours it cannot read, opacity that fades text and ground together,
-pictures that move or that fill the letters, container units and fluid sizes
+pictures that move or that fill the letters, text in its hovered, focused or
+pressed state, text a stylesheet draws with `::before` or `::after`, container units and fluid sizes
 with units the linter cannot evaluate (`lh`, `cap`), text in shadow roots and
 iframes, stylesheets behind `@import` the page cannot read, indented Sass,
 interpolated parts of class expressions and stylesheets lite mode cannot open.
-Disabled controls are exempt from MT-CONTRAST (WCAG 1.4.3); contrast is also
-measured in the dark colour scheme.
+Disabled controls, their labels and signs that only keep links apart (`|`, `/`)
+are exempt from MT-CONTRAST (WCAG 1.4.3).
 
 A rule the tools do not cover (pairing, hierarchy, emphasis, rhythm) still goes
 in the same table under the closest section number, with the kind stated.
