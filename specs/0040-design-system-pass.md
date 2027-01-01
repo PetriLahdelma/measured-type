@@ -47,7 +47,7 @@ where the steps come from and not that agents do better with them.
   components, compare every page. It says which layer each decision belongs in.
 - **DS3** It carries the four lessons of the trial: generated files and unused
   components are not the source, no measure on a general text component, a size
-  and its line height change together, and a middle width is checked.
+  and its line height change together and a middle width is checked.
 - **DS4** It says what the report holds, including what still bypasses the
   system, and that overrides found in pages are listed, not rewritten.
 - **DS5** `fine-tune.md` points to it from the bullet on the project's own

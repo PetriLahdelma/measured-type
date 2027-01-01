@@ -58,7 +58,8 @@ in the highest layer where it is right for everything below.
   long text without one, that is the finding: give them the container.
 - **Change a size and its line height together.** Where both are fluid
   tokens, refit both over the widths the system already uses:
-  `node scripts/type-scale.js --fit 2rem:3.5rem --viewports 375:1280`.
+  `node scripts/type-scale.js --fit 2rem:3.5rem --viewports 375:1280`. The ends
+  stay the same, so judge the new form at 768px before keeping it.
 - **Change one layer at a time** and compare before the next, so that a page
   that got worse points to its cause.
 

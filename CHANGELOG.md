@@ -16,8 +16,7 @@ each change has a spec in [`specs/`](specs/).
 ### Changed
 
 - To stay inside its word limit, `SKILL.md` no longer describes the two fluid
-  forms that `type-scale.js --fit` prints. `rules.md` §3.1.1 still does. The example phrase "make this
-  nicer to read" is gone from the fine-tuning workflow.
+  forms that `type-scale.js --fit` prints. `rules.md` §3.1.1 still does.
 
 ## 1.11.0 (26 December 2026)
 

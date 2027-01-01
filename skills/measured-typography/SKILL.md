@@ -79,7 +79,7 @@ them, and LTR should never be why an RTL or vertical edition breaks.
   format numbers with
   `Intl.NumberFormat(locale)`, not hand-written strings.
 
-Details, language tables and code: `references/logical-and-language.md`.
+Details: `references/logical-and-language.md`.
 
 ## 4. Workflows
 
@@ -89,7 +89,7 @@ Where a tool computes the answer, use it.
 
 ### Fine-tuning a page that already works
 
-For "fine-tune" or "polish". Keep the typeface, the
+For "fine-tune", "polish" or "make this nicer to read". Keep the typeface, the
 words and the colours; do not lead with findings.
 
 1. Before any edit: `node scripts/before-after.js before <page>`.
