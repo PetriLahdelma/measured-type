@@ -359,6 +359,11 @@ function lintCss(blocks, file, opts, out) {
 
 // ---------- HTML ----------
 
+const SIGNS = {
+  lsquo: '‘', '#8216': '‘', '#x2018': '‘', rsquo: '’', '#8217': '’', '#x2019': '’',
+  ordm: 'º', '#186': 'º', '#xba': 'º', '#730': '˚', '#x2da': '˚', nbsp: '\u00A0', '#160': '\u00A0', '#xa0': '\u00A0',
+};
+
 function lintHtml(source, file, opts, out) {
   const lineAt = lineIndex(source);
   for (const m of source.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)) {
@@ -398,7 +403,9 @@ function lintHtml(source, file, opts, out) {
     // Spec 0041 I3: a block's tag leaves a paragraph separator, so each block is read on its own.
     .replace(/<[^>]*>/g, (tag) => (BLOCK_TAG.test(tag) ? BLOCK_END + blank(tag.slice(1)) : blank(tag)))
     // Spec 0030 X4: character references for straight quotes are straight quotes to the reader.
-    .replace(/&(quot|#34|#x22|apos|#39|#x27);/gi, (m, n) => (/quot|34|22/i.test(n) ? '"' : "'"));
+    .replace(/&(quot|#34|#x22|apos|#39|#x27);/gi, (m, n) => (/quot|34|22/i.test(n) ? '"' : "'"))
+    // Spec 0044: so are the signs its two checks read.
+    .replace(/&(lsquo|#8216|#x2018|rsquo|#8217|#x2019|ordm|#186|#xba|#730|#x2da|nbsp|#160|#xa0);/gi, (m, n) => SIGNS[n.toLowerCase()]);
   const textLineAt = lineIndex(text);
   for (const f of textFindings(text)) out.push({ rule: f.rule, severity: 'LOW', file, line: textLineAt(f.index), measured: f.measured, fix: f.fix });
 }

@@ -47,7 +47,7 @@ function files(target) {
 // lines stay where they were.
 const blank = (s) => s.replace(/[^\n]/g, ' ');
 function prose(text) {
-  const lines = text.split('\n');
+  const lines = text.split(/\r?\n/);
   let fence = null;
   let comment = false;
   const shown = lines.map((line) => {
@@ -60,16 +60,20 @@ function prose(text) {
     return line.replace(/<!--.*?-->/g, blank);
   });
   // Inline code may wrap onto the next line, but not past an empty one.
-  return shown.join('\n').replace(/`(?:[^`\n]|\n(?!\s*\n))*`/g, blank).split('\n').map((line) => line
+  // A run of backticks closes at the next run of the same length.
+  return shown.join('\n').replace(/(?<!`)(`+)(?!`)(?:[^\n]|\n(?!\s*\n))*?(?<!`)\1(?!`)/g, blank).split('\n').map((line) => line
       .replace(/\]\([^)]*\)/g, (m) => `]${blank(m.slice(1))}`)
       .replace(/https?:\/\/\S+/g, blank)
       // Of a tag only the alt and title text is prose.
-    .replace(/<[^>]+>/g, (tag) => {
-      const m = /\b(?:alt|title)="([^"]*)"/.exec(tag);
-      if (!m) return blank(tag);
-      const at = m.index + m[0].length - 1 - m[1].length;
-      return blank(tag.slice(0, at)) + m[1] + blank(tag.slice(at + m[1].length));
-    }));
+      .replace(/<[^>]+>/g, (tag) => {
+        let out = '';
+        for (const m of tag.matchAll(/(?<=\s)(?:alt|title)=(?:"([^"]*)"|'([^']*)')/g)) {
+          const value = m[1] ?? m[2];
+          const at = m.index + m[0].length - 1 - value.length;
+          out += blank(tag.slice(out.length, at)) + value;
+        }
+        return out + blank(tag.slice(out.length));
+      }));
 }
 
 const LIST_DELIM = /[.;:!?()|\n]/;
@@ -116,7 +120,7 @@ function checkText(text, { live = false } = {}) {
     }
   });
   if (live) {
-    const matter = frontMatter(text.split('\n'));
+    const matter = frontMatter(text.split(/\r?\n/));
     lines.forEach((line, i) => {
       if (i >= matter) for (const m of line.matchAll(/["']/g)) findings.push({ rule: 'straight-quote', level: 'error', line: i + 1, column: m.index + 1 });
       for (const [re, to] of SPELLING) {

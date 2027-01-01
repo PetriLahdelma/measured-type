@@ -26,12 +26,12 @@ each change has a spec in [`specs/`](specs/).
 - `MT-QUOTES` reports an opening quote where an apostrophe belongs, as in
   `‘90s` and `‘til`. `MT-PUNCT` reports `º` or `˚` typed for the degree sign
   (spec 0044).
-- `npm run prose` finds straight quotes and American spellings in the
+- `npm run prose` finds straight quotes and American spellings in the live
   documents of this repository (spec 0044).
 
 ### Changed
 
-- The documents use curly quotes and British spelling throughout. The heading
+- The live documents use curly quotes and British spelling. The heading
   `Rule catalog` in `audit.md` is now “Rule catalogue” (spec 0044).
 - `taste.md` says when lighter type on dark goes too far, so it no longer
   disagrees with `screen-and-ui.md` (spec 0044).

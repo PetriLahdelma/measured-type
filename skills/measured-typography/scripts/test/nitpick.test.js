@@ -9,7 +9,7 @@ const { chromium } = require('playwright');
 const { PY, fontToolsReady, NO_FONTTOOLS } = require('./helpers.js');
 
 const SCRIPTS = path.join(__dirname, '..');
-const { textFindings } = require(path.join(SCRIPTS, 'lint-css.js'));
+const { textFindings, lint: lintSource } = require(path.join(SCRIPTS, 'lint-css.js'));
 const { audit } = require(path.join(SCRIPTS, 'page-audit.js'));
 const found = (text, rule) => textFindings(text).filter((f) => f.rule === rule).map((f) => f.measured);
 
@@ -37,6 +37,19 @@ test('NP2 º and ˚ for a degree sign are MT-PUNCT; an ordinal is not', () => {
     assert.match(hits[0].fix, /U\+00B0/);
   }
   for (const text of ['Bake at 225 °C.', 'El 90º aniversario.', 'Vive en el 1.º C.', 'El 3º Curso.', 'Calle Mayor 5, 3ºC.', 'Calle Mayor 5, 3º C.', 'A 90° turn.']) assert.deepEqual(found(text, 'MT-PUNCT'), [], text);
+});
+
+test('NP1 NP2 the source lint reads the signs written as character references', () => {
+  const lint = (html) => {
+    const file = path.join(tmp, 'references.html');
+    fs.writeFileSync(file, `<!doctype html><html lang="en"><body>${html}</body></html>`);
+    return lintSource([file]).findings.map((f) => f.measured.split(':')[0]).sort();
+  };
+  const both = ['an ordinal sign for the degree sign', 'opening quote for an apostrophe'];
+  assert.deepEqual(lint('<p>Music of the &lsquo;90s, at 225 &ordm;C.</p>'), both);
+  assert.deepEqual(lint('<p>Music of the &#8216;90s, at 4&nbsp;&#xBA;C.</p>'), both);
+  assert.deepEqual(lint('<p>Keep at 4&#160;&#730;C.</p>'), [both[0]]);
+  assert.deepEqual(lint('<p>The &lsquo;90s revival&rsquo; at 225&nbsp;&deg;C.</p>'), []);
 });
 
 test('NP1 NP2 the rendered audit reports both in the text the reader gets', async () => {
