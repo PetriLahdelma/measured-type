@@ -20,6 +20,9 @@ test('HS1 a straight quote in live prose is an error; code, front matter and cur
   assert.deepEqual(live('Use ``"color"`` and ``a `b` "c"`` here.\n'), [], 'a code span may open with more than one backtick');
   assert.deepEqual(live('<img alt="Good" title="It\'s here" src="a.png">\n'), ['straight-quote'], 'every attribute that is read');
   assert.deepEqual(live('<img alt=\'It is gray\' src="a.png">\n'), ['spelling'], 'an attribute in single quotes');
+  assert.deepEqual(live('<img\n  alt="A page"\n  src="https://example.com/gray.png">\n'), [], 'a tag over several lines');
+  assert.deepEqual(checkText('<img\n  alt="It\'s a page"\n  src="a.png">\n', { live: true }).map((f) => [f.line, f.column]), [[2, 10]]);
+  assert.deepEqual(live('If a < b, it\'s small\nand b > a.\n'), ['straight-quote'], 'a less-than sign opens no tag');
   assert.deepEqual(live('<a data-title="It\'s">x</a>\n'), [], 'another attribute whose name ends the same way');
   assert.deepEqual(live('---\r\ndescription: say "typography"\r\n---\r\n\r\nText.\r\n'), [], 'Windows line ends');
   assert.ok(checkText('It\'s.\n', { live: true }).every((f) => f.level === 'error'));

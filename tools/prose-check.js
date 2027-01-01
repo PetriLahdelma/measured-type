@@ -59,21 +59,23 @@ function prose(text) {
     if (/^\s*>/.test(line)) return '';
     return line.replace(/<!--.*?-->/g, blank);
   });
+  // Of a tag, which may span lines, only the alt and title text is prose.
+  const tagText = (tag) => {
+    let out = '';
+    for (const m of tag.matchAll(/(?<=\s)(?:alt|title)=(?:"([^"]*)"|'([^']*)')/g)) {
+      const value = m[1] ?? m[2];
+      const at = m.index + m[0].length - 1 - value.length;
+      out += blank(tag.slice(out.length, at)) + value;
+    }
+    return out + blank(tag.slice(out.length));
+  };
   // Inline code may wrap onto the next line, but not past an empty one.
   // A run of backticks closes at the next run of the same length.
-  return shown.join('\n').replace(/(?<!`)(`+)(?!`)(?:[^\n]|\n(?!\s*\n))*?(?<!`)\1(?!`)/g, blank).split('\n').map((line) => line
+  return shown.join('\n').replace(/(?<!`)(`+)(?!`)(?:[^\n]|\n(?!\s*\n))*?(?<!`)\1(?!`)/g, blank)
+    .replace(/<[a-z/!](?:[^>\n]|\n(?!\s*\n))*>/gi, tagText)
+    .split('\n').map((line) => line
       .replace(/\]\([^)]*\)/g, (m) => `]${blank(m.slice(1))}`)
-      .replace(/https?:\/\/\S+/g, blank)
-      // Of a tag only the alt and title text is prose.
-      .replace(/<[^>]+>/g, (tag) => {
-        let out = '';
-        for (const m of tag.matchAll(/(?<=\s)(?:alt|title)=(?:"([^"]*)"|'([^']*)')/g)) {
-          const value = m[1] ?? m[2];
-          const at = m.index + m[0].length - 1 - value.length;
-          out += blank(tag.slice(out.length, at)) + value;
-        }
-        return out + blank(tag.slice(out.length));
-      }));
+      .replace(/https?:\/\/\S+/g, blank));
 }
 
 const LIST_DELIM = /[.;:!?()|\n]/;

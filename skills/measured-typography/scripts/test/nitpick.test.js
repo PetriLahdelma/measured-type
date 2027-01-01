@@ -17,26 +17,26 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-nitpick-'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
 
 test('NP1 an opening quote used as an apostrophe is MT-QUOTES; a quotation that closes is not', () => {
-  for (const text of ['Music of the ‘90s.', 'The class of ‘09 met.', 'Open ‘til late.', '‘Twas the night.', 'Let ‘em in.', 'It is only rock ‘n’ roll.', '(‘80s revival)']) {
+  for (const text of ['Music of the ‘90s.', 'The class of ‘09 met.', 'Open ‘til late.', '‘Twas the night.', 'Let ‘em in.', 'It is only rock ‘n’ roll.', 'It is only rock  ‘n’\n  roll.', '(‘80s revival)']) {
     const hits = found(text, 'MT-QUOTES');
     assert.equal(hits.length, 1, `${text} ${JSON.stringify(hits)}`);
     assert.match(hits[0], /opening quote for an apostrophe/);
   }
   for (const text of [
     'Music of the ’90s.', 'Open ’til late.', 'They saw ‘12 Angry Men’ twice.', 'She said ‘til death do us part’ and left.',
-    'A song called ‘90s’.', 'The ‘tilted’ letter.', 'The letter ‘n’ is narrow.', 'The ‘90s revival’ is over.', 'Rule ‘1984 is a number’ holds.', 'The ‘empty’ set.',
+    'A song called ‘90s’.', 'The ‘tilted’ letter.', 'The letter ‘n’ is narrow.', 'Watch the letter ‘n’ roll across the screen.', 'She likes ‘90s hits’ and little else.', 'The ‘90s revival’ is over.', 'Rule ‘1984 is a number’ holds.', 'The ‘empty’ set.',
   ]) assert.deepEqual(found(text, 'MT-QUOTES'), [], text);
   // Each block is read on its own: the closing quote of the next paragraph closes nothing here.
   assert.equal(found('The ‘90s.\u2029A ‘word’ here.', 'MT-QUOTES').length, 1);
 });
 
 test('NP2 º and ˚ for a degree sign are MT-PUNCT; an ordinal is not', () => {
-  for (const text of ['Bake at 225 ºC.', 'It was 100ºF.', 'At 36,6ºC.', 'Keep at 4 ˚C.', 'Keep at 4\u00a0º C.']) {
+  for (const text of ['Bake at 225 ºC.', 'It was 100ºF.', 'At 36,6ºC.', 'Keep at 4 ˚C.', 'Keep at 4\u00a0º C.', 'Bake at 225\n    ºC.', 'Bake at 225  ºC.']) {
     const hits = textFindings(text).filter((f) => f.rule === 'MT-PUNCT');
     assert.equal(hits.length, 1, text);
     assert.match(hits[0].fix, /U\+00B0/);
   }
-  for (const text of ['Bake at 225 °C.', 'El 90º aniversario.', 'Vive en el 1.º C.', 'El 3º Curso.', 'Calle Mayor 5, 3ºC.', 'Calle Mayor 5, 3º C.', 'A 90° turn.']) assert.deepEqual(found(text, 'MT-PUNCT'), [], text);
+  for (const text of ['Bake at 225 °C.', 'El 90º aniversario.', 'Vive en el 1.º C.', 'El 3º Curso.', 'Calle Mayor 5, 3ºC.', 'Calle Mayor 5, 3º C.', 'A 90° turn.', 'Serves 4\u2029º C']) assert.deepEqual(found(text, 'MT-PUNCT'), [], text);
 });
 
 test('NP1 NP2 the source lint reads the signs written as character references', () => {

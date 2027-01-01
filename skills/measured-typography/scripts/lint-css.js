@@ -433,8 +433,9 @@ const PRIMES = 'straight quotes for primes';
 const PRIMES_FIX = 'prime ′ (U+2032) for feet and minutes, double prime ″ (U+2033) for inches and seconds';
 // Spec 0041: a number closed up to a straight double quote. inchMarks says which of them are inches.
 const INCHES = /(?<![\p{L}\d.,/$€£¥])(?:(?:\d+[\s-])?\d+\/\d+|\d+(?:[.,]\d+)?\s?[¼½¾⅐-⅞]?|[¼½¾⅐-⅞])(?<!\s)"/gu;
-const BACKWARDS = /(?<![\p{L}\d‘’])‘(?:\d\ds?(?![\p{L}\d])|(?:tis|twas|til|em)(?![\p{L}\d])|n’(?= roll\b))/giu;
-// The mark opens a real quotation when one closes after it in the same block.
+const BACKWARDS = /(?<![\p{L}\d‘’])‘(?:\d\ds?(?![\p{L}\d])|(?:tis|twas|til|em)(?![\p{L}\d])|(?<=\brock[^\S\u2029]+‘)n’(?=[^\S\u2029]+roll\b))/giu;
+// The mark opens a real quotation when one closes after it in the same block. A plural possessive
+// (artists’) looks the same as a closing quote, so it counts as one: a missed slip, not a false one.
 const quotationAt = (text, m) => !m[0].endsWith('’') && /’(?![\p{L}\d])/u.test(text.slice(m.index + m[0].length).split(BLOCK_END)[0]);
 const ENDS_QUOTE = /^"[ \t]*(?:[.,;:!?)\]](?!\S*")|\u2029|$)/;
 const TEXT_CHECKS = [
@@ -459,7 +460,7 @@ const TEXT_CHECKS = [
   ['MT-PUNCT', /(?<=\p{L})\((?:r|R)\)/gu, '(R) for the registered sign', 'registered sign ® (U+00AE), closed up'],
   // Spec 0044 NP2: º closed up to a short number may be a floor and a door (3ºC), so only a space before
   // it, a decimal or three figures make it a temperature. The ring ˚ is never an ordinal.
-  ['MT-PUNCT', /(?<![\p{L}\d.,])(?:\d+(?:[.,]\d+)?[ \u00A0\u202F]?˚|\d+(?:[.,]\d+)?[ \u00A0\u202F]º|(?:\d+[.,]\d+|\d{3,})º)[ \u00A0\u202F]?[CF](?![\p{L}\d])/gu, 'an ordinal sign for the degree sign', 'degree sign ° (U+00B0), after a no-break space: 225 °C'],
+  ['MT-PUNCT', /(?<![\p{L}\d.,])(?:\d+(?:[.,]\d+)?[^\S\u2029]*˚|\d+(?:[.,]\d+)?[^\S\u2029]+º|(?:\d+[.,]\d+|\d{3,})º)[^\S\u2029]*[CF](?![\p{L}\d])/gu, 'an ordinal sign for the degree sign', 'degree sign ° (U+00B0), after a no-break space: 225 °C'],
   // Spec 0032 N2: a section or paragraph mark and its number stay on one line.
   ['MT-PUNCT', /[¶§]{1,2} (?=\d)/g, 'a breaking space after ¶ or §', 'a no-break space (U+00A0, &nbsp;) after ¶ and §'],
 ];
