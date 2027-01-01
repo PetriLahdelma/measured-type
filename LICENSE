@@ -4,9 +4,9 @@ is CC BY-NC 4.0, the test fonts are OFL.
 
 1. Text: CC BY-NC 4.0 (LICENSE-CC-BY-NC-4.0.txt)
    SKILL.md, everything in references/, docs/ and specs/, the README files,
-   CHANGELOG.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md, AGENTS.md, SECURITY.md,
-   CITATION.cff, the prose in evals/ (prompts, case files, graders and
-   reports) and the prose and image in examples/.
+   CHANGELOG.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md, AGENTS.md, CLAUDE.md,
+   SECURITY.md, CITATION.cff, the prose in evals/ (prompts, case files,
+   graders and reports) and the prose and image in examples/.
 
    references/rules.md and the rule table in SKILL.md paraphrase and follow
    the rule order of Richard Rutter, "The Elements of Typographic Style
