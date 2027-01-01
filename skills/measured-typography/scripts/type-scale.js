@@ -9,10 +9,10 @@
  * --ratio    scale ratio at the smallest and largest viewport
  * --steps    number of steps above the body (step 0)
  * --viewports  where the fluid ramp starts and ends, in px (default 360:1440)
- * --fluid-from N  keep steps below N fixed in rem at their large-viewport size (default: all but the top two steps)
+ * --fluid-from N  keep steps below N fixed in rem at their large-viewport size (default: all but the
+ *                top two steps; rules.md §3.1.1: body and small headings stay fixed)
  * --prefix NAME  token name prefix (default step: --step-0); font-size gives --font-size-0,
  *                which Rhythmguard's typography scale "auto" reads
- *                (rules.md §3.1.1: body and small headings stay fixed)
  *
  * Each step is `clamp(min-rem, rem + vi, max-rem)`, fixed `rem` when min equals
  * max. Every step is checked: fluid range at most 1.4×, 2× reachable by 500%
@@ -193,6 +193,10 @@ function table(result) {
 
 if (require.main === module) {
   const args = process.argv.slice(2);
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log('usage: type-scale.js [--base 1rem:1.125rem] [--ratio 1.2:1.25] [--steps 5] [--viewports 360:1440] [--fluid-from N] [--prefix step] [--json]\n       type-scale.js --fit <min>:<max> [--viewports 360:1440] [--json]');
+    process.exit(0);
+  }
   const opt = (name, fallback) => {
     const i = args.indexOf(`--${name}`);
     return i === -1 ? fallback : args[i + 1];

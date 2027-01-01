@@ -11,7 +11,7 @@ In short:
 - Disagreement about typography is welcome; back it with a source or a
   measurement.
 - No harassment, insults, personal attacks or sexualised language or
-  imagery, and no publishing anyone's private information.
+  imagery, and no publishing anyone’s private information.
 
 ## Reporting
 

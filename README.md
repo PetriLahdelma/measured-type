@@ -6,14 +6,14 @@
 
 [![Agent skill: skills CLI, Claude Code and gh skill](https://img.shields.io/badge/agent_skill-skills_CLI%2C_Claude_Code_and_gh_skill-20211F)](skills/measured-typography/SKILL.md)
 [![skills.sh installs](https://www.skills.sh/b/PetriLahdelma/measured-type)](https://www.skills.sh/petrilahdelma/measured-type/measured-typography)
-[![Evals: 5 development, 3 held-out and 6 head-to-head cases](https://img.shields.io/badge/evals-5_dev_%2B_3_held--out_%2B_6_head--to--head-B33A32)](#evidence)
+[![Evals: 5 development, 5 held-out and 6 head-to-head cases](https://img.shields.io/badge/evals-5_dev_%2B_5_held--out_%2B_6_head--to--head-B33A32)](#evidence)
 [![License: CC BY-NC 4.0 text, MIT code](https://img.shields.io/badge/license-CC_BY--NC_4.0_text%2C_MIT_code-61645E)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/PetriLahdelma/measured-type?color=61645E)](https://github.com/PetriLahdelma/measured-type/commits/main)
 [![GitHub stars](https://img.shields.io/github/stars/PetriLahdelma/measured-type?style=flat&color=61645E)](https://github.com/PetriLahdelma/measured-type/stargazers)
 [![Git clones since launch](https://img.shields.io/endpoint?url=https%3A%2F%2Fgist.githubusercontent.com%2FPetriLahdelma%2F8f94b2f1820082384e15ae2d97710060%2Fraw%2Fclones.json)](https://gist.github.com/PetriLahdelma/8f94b2f1820082384e15ae2d97710060)
 
 **Fine-tuning for the type on your pages.** Your agent builds the page. This
-skill gives it a typographer's finish: line length, leading, scale, spacing,
+skill gives it a typographer’s finish: line length, leading, scale, spacing,
 figures and punctuation. For Claude Code, Codex and Cursor.
 
 ```bash
@@ -25,7 +25,7 @@ npx skills add PetriLahdelma/measured-type --skill measured-typography --agent c
 </p>
 
 <sub>Same words, same typeface, same colours. The first was already a decent
-page: the skill's own audit approves both.
+page: the skill’s own audit approves both.
 [Every change and the rule behind it](examples/recipe/).</sub>
 
 **[Closer](#a-closer-look)**&emsp;[Try it](#try-it)&emsp;[Install](#install)&emsp;[How it works](#how-it-works)&emsp;[Docs](docs/)&emsp;[Credits](#credits)
@@ -87,7 +87,7 @@ browser draws, then solves for the width that gives 66.
 
 ## How it works
 
-1. **Decide with the rules.** Robert Bringhurst's
+1. **Decide with the rules.** Robert Bringhurst’s
    [*The Elements of Typographic Style*](https://www.amazon.com/dp/0881792128),
    in CSS that ships today and numbered so a review can cite `§2.1.2`.
 2. **Measure in a real browser.** [Scripts](docs/tools.md) count characters,
@@ -118,12 +118,12 @@ cd ~/.claude/skills/measured-typography && npm install && npx playwright install
 ```
 
 The second line is optional: without it the skill advises and lints. The
-browser download is about 150 MB.
+browser download is about 150&nbsp;MB.
 
 <details>
 <summary><b>Claude Code plugin, Codex, Cursor, GitHub CLI and the font scripts</b></summary>
 
-Or as a Claude Code plugin from this repository's marketplace (it installs the
+Or as a Claude Code plugin from this repository’s marketplace (it installs the
 pinned Playwright package; add the browser as above):
 
 ```
@@ -131,7 +131,7 @@ pinned Playwright package; add the browser as above):
 /plugin install measured-typography@measured-type
 ```
 
-Installed it as `measured-type` before 10 November? Run the install line once
+Installed it as `measured-type` before 10 November 2026? Run the install line once
 to move it.
 
 The same line installs it for Codex and Cursor; the GitHub CLI route is

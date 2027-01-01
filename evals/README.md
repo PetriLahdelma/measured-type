@@ -15,15 +15,15 @@ input files under `files/`.
 | `h2h-zoom-title`, `0010/` | Held-out twin of the hero case (spec 0010) and its pre-registered [`analyze.js`](0010/analyze.js) |
 | `h2h-measure-notes`, `0017/` | A held-out line length in Charter (spec 0017) and its pre-registered [`analyze.js`](0017/analyze.js) |
 | `0028/` | The tools on 100 public pages (spec 0028): the frozen corpus, the resumable runner [`run.js`](0028/run.js), [`analyze.js`](0028/analyze.js) and the independent re-measure [`spotcheck.js`](0028/spotcheck.js), reused for specs 0029, 0031 and 0032 |
-| `triggering/` | Whether the skill loads on its own: skill-creator's `run_eval.py` (spec 0003) and a real-session runner, [`session.js`](triggering/session.js) (spec 0016) |
-| `results/` | Every run's outputs, grades and timings, with a README of method, results and disclosures per experiment |
+| `triggering/` | Whether the skill loads on its own: skill-creator’s `run_eval.py` (spec 0003) and a real-session runner, [`session.js`](triggering/session.js) (spec 0016) |
+| `results/` | Every run’s outputs, grades and timings, with a README of method, results and disclosures per experiment |
 
 The runs read the skill directly, so they measure its content, not whether it
 loads.
 
 ## Recheck a committed result
 
-Count the lines of a run's output yourself:
+Count the lines of a run’s output yourself:
 
 ```bash
 node skills/measured-typography/scripts/measure-line.js --css evals/results/iteration-1/measure-wide-face/with_skill/run-1/outputs/prose.css
@@ -37,6 +37,6 @@ NODE_PATH=skills/measured-typography/node_modules node evals/h2h-grade.js h2h-da
 ```
 
 Run both from the repository root. The `ofl-feature-check` and
-`heldout-results-table` outputs reference `fonts/`: copy the case's
+`heldout-results-table` outputs reference `fonts/`: copy the case’s
 `files/fonts/` next to them first. The results folders do not duplicate the
 font files.

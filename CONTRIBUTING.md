@@ -28,7 +28,8 @@ From the quickest to the largest:
 | A question, an idea or a result from your own project | [Discussions](https://github.com/PetriLahdelma/measured-type/discussions) |
 | Run the scripts on Linux, Windows or Firefox and report what breaks | Issues labelled [`help wanted`](https://github.com/PetriLahdelma/measured-type/labels/help%20wanted) |
 
-Issues labelled [`good first issue`](https://github.com/PetriLahdelma/measured-type/labels/good%20first%20issue)
+Issues labelled [`good first
+issue`](https://github.com/PetriLahdelma/measured-type/labels/good%20first%20issue)
 are scoped so they can be done without knowing the whole codebase.
 
 For anything larger than a typo or a one-rule fix, open an issue before you
@@ -36,7 +37,7 @@ write code, so the approach can be agreed first.
 
 ## Set up
 
-You need Node 22 or later, Python 3 and Git. The skill and its scripts live in
+You need Node 20 or later, Python 3 and Git. The skill and its scripts live in
 `skills/measured-typography/`; everything else in the repository is evidence about
 them.
 
@@ -74,10 +75,11 @@ you.
 |---|---|
 | `skills/measured-typography/SKILL.md` | What the agent reads first: workflows, rules and when to run which tool |
 | `skills/measured-typography/references/` | The rules in depth, with Bringhurst section numbers and sources |
-| `skills/measured-typography/scripts/` | The tools: `lint-css.js`, `page-audit.js`, `before-after.js`, `measure-line.js`, `estimate-measure.js`, `type-scale.js`, `font-features.py`, `fallback-metrics.py`, `apca.js` |
+| `skills/measured-typography/scripts/` | The tools: `lint-css.js`, `page-audit.js`, `before-after.js`, `measure-line.js`, `estimate-measure.js`, `type-scale.js`, `font-features.py`, `fallback-metrics.py`, `contrast-fix.js`, `apca.js` |
 | `skills/measured-typography/scripts/test/` | Tests and fixtures, one file per spec |
 | `specs/` | One numbered spec per change, with requirement IDs |
 | `evals/` | Eval cases, graders, analysis scripts and every committed result |
+| `tools/` | The command for people without an agent, the gate and the prose check |
 | `examples/` | Before and after pages |
 
 ## How changes are made
@@ -123,8 +125,11 @@ SKILL.md, the references, the README and the eval write-ups share one style:
   attribution is the limit.
 - No em dashes and no middle dots: use commas, colons, full stops or a new
   sentence.
-- No comma before "and" or "or" at the end of a list.
+- No comma before “and” or “or” at the end of a list.
 - British spelling (colour, behaviour, catalogue), except in code and CSS.
+  “License” is spelt as in the file names, and verbs end in `-ize`.
+- Curly quotes and apostrophes (“ ” ’) in the text, straight ones only in
+  code. `npm run prose` finds the straight ones and the American spellings.
 
 ## Adding or changing an eval
 
@@ -139,7 +144,7 @@ the output in Chromium.
 2. **Pre-register.** Commit the case, its graders, the spec that says what
    will be compared and how it will be read and the analysis script before
    the first run.
-3. **Report every run.** Results go in `evals/results/<name>/` with each run's
+3. **Report every run.** Results go in `evals/results/<name>/` with each run’s
    outputs, `grading.json` and `timing.json`, a README with the method, the
    result under the pre-registered rules and every disclosure: reruns,
    deviations from the brief, scratch files left behind.
@@ -156,14 +161,14 @@ Run the gate from the repository root, with `MT_PYTHON` set:
 npm run gate
 ```
 
-It runs the prose check (`tools/prose-check.js`: em dashes, middle dots and
-serial commas, as in [Writing the text](#writing-the-text)) and then every
-test of the skill, and prints one line per step. Include those lines and the
-last lines of the test output (tests, pass, fail, skipped) in the pull
-request. There is no CI on pull requests; the maintainer runs the same gate
-locally before merging.
+It runs the prose check (`tools/prose-check.js`, for the rules in
+[Writing the text](#writing-the-text) that a script can hold), the tests of
+the tools and every test of the skill, and prints one line per step. Include
+those lines and the last lines of the test output (tests, pass, fail,
+skipped) in the pull request. There is no CI on pull requests; the maintainer
+runs the same gate locally before merging.
 
-To run it before every push, enable the repository's hooks once:
+To run it before every push, enable the repository’s hooks once:
 
 ```bash
 git config core.hooksPath .githooks
@@ -186,7 +191,7 @@ license of the files it changes:
 
 - **Text** (SKILL.md, `references/`, `docs/`, `specs/`, the READMEs and
   the other prose files, and the prose in `evals/` and `examples/`) is CC
-  BY-NC 4.0, because the skill adapts Richard Rutter's webtypography.net.
+  BY-NC 4.0, because the skill adapts Richard Rutter’s webtypography.net.
   Text you contribute is shared under CC BY-NC 4.0 too.
 - **Code** (`scripts/`, `tools/`, the tests, the manifests and the pages and
   stylesheets in `evals/` and `examples/`) is MIT. Code you contribute is MIT
@@ -196,7 +201,7 @@ license of the files it changes:
 - **The Measured Type name and the artwork in `.github/brand/`** are not open
   for contributions or reuse.
 
-This is the inbound-equals-outbound arrangement that GitHub's terms of
+This is the inbound-equals-outbound arrangement that GitHub’s terms of
 service describe for public repositories; the sign-off above confirms it for
 each commit. See [LICENSE](LICENSE) for the full terms.
 

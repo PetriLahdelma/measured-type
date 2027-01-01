@@ -135,8 +135,14 @@ function describe(e) {
   return `${e.first} is not in the calibration table: ${range}; if ${e.first} is missing and ${e.fallback} renders instead, about ${Math.round(e.fallbackCpl)}`;
 }
 
+const USAGE = 'usage: estimate-measure.js <font-family> <width: 66ch | 34em | 34rem | 600px> [--size px] [--json]\n       estimate-measure.js <font-family> --target <characters per line> [--size px] [--json]';
+
 if (require.main === module) {
   const args = process.argv.slice(2);
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log(USAGE);
+    process.exit(0);
+  }
   const json = args.includes('--json');
   const value = (name) => {
     const i = args.indexOf(`--${name}`);
@@ -168,7 +174,7 @@ if (require.main === module) {
   }
   const [family, width] = positional;
   if (!family || !width) {
-    console.error('usage: estimate-measure.js <font-family> <width: 66ch | 34em | 34rem | 600px> [--size px] [--json]\n       estimate-measure.js <font-family> --target <characters per line> [--size px] [--json]');
+    console.error(USAGE);
     process.exit(2);
   }
   let e;

@@ -1,9 +1,9 @@
 # The rules in detail
 
 Each section: the principle (paraphrased from Bringhurst), why it matters, how
-to do it now and the traps. Numbers follow Bringhurst's book; webtypography.net
+to do it now and the traps. Numbers follow Bringhurst’s book; webtypography.net
 covers the ones marked with a section number. Rules from the book that the site
-never reached are under "Beyond the site".
+never reached are under “Beyond the site”.
 
 ## Contents
 
@@ -30,7 +30,7 @@ never reached are under "Beyond the site".
 elastic one. Loosely fitted or bold faces want more space between words;
 large, tightly fitted display type wants less.
 
-**Now.** The font's own space glyph is usually right for text. `word-spacing`
+**Now.** The font’s own space glyph is usually right for text. `word-spacing`
 *adds* to that space; it does not set it. Use `em` so it scales:
 
 ```css
@@ -59,7 +59,7 @@ lines break phrases and fragment reading.
 
 - `em` ties the measure to the type size, so it stays constant when the reader
   zooms. With average letters about 0.5em wide, 34em gives roughly 66–70
-  characters. `ch` is the width of "0", which in most text faces is wider than
+  characters. `ch` is the width of “0”, which in most text faces is wider than
   the average letter, so `66ch` usually yields well over 66 characters.
   Measured at 18px in Chromium (`scripts/measure-line.js`):
 
@@ -72,12 +72,13 @@ lines break phrases and fragment reading.
   The average includes word spaces. Geometric sans faces with round, wide
   figures are the worst case for `ch`. Narrow text serifs break the `em` rule
   of thumb the other way: `34em` overshoots.
-- Either unit is fine **once measured**. `em` is stable for one known face
-  at one optical size. With an `opsz` axis the face changes width with size:
-  Source Serif 4 at `34em` and 18px sets 66 characters at `opsz` 8, 74 at 20
-  and 83 at 60, so measure at the size you ship. `ch` follows whichever face actually renders, so it holds up better when
-  fallback fonts of different widths may appear. Never ship a `ch` or `em`
-  value from a rule of thumb; count rendered characters (SKILL.md §5).
+- Either unit is fine **once measured**. `em` is stable for one known face at
+  one optical size. With an `opsz` axis the face changes width with size: Source
+  Serif 4 at `34em` and 18px sets 66 characters at `opsz` 8, 74 at 20 and 83 at
+  60, so measure at the size you ship. `ch` follows whichever face actually
+  renders, so it holds up better when fallback fonts of different widths may
+  appear. Never ship a `ch` or `em` value from a rule of thumb; count rendered
+  characters (SKILL.md §5).
 - Inside components, measure against the container rather than the viewport:
   `max-inline-size: min(34em, 100%)`, or set it from container query units if
   the component sits in variable columns.
@@ -95,7 +96,7 @@ does not ask the page to set lines of 80 characters or fewer: it asks that
 readers have a way to get them, which the browser may provide.
 
 **What the research says.** The range rests on comfort and convention, not
-on reading speed. Mary Dyson's review of the screen studies (*Line length
+on reading speed. Mary Dyson’s review of the screen studies (*Line length
 revisited*, Design Regression, 2021) finds that longer lines, the longest
 tested running from 70 to 132 characters, tended to be read as fast or
 faster and never slower, while readers consistently rated long lines the
@@ -111,10 +112,10 @@ on the rendered page, and makes no claim about speed.
 hyphens. Narrow columns, sans serifs and monospaced faces look better ragged.
 
 **Now.** Default to `text-align: start` (logical: left in LTR, right in RTL).
-Justify only when the measure is wide (60+ characters) and `hyphens: auto`
-works for the language in every target engine. Text serifs justify most
-gracefully; a sans with even spacing can justify too on a wide measure, but
-check the rendered rivers rather than assuming. `text-justify: inter-word` keeps letters unspaced.
+Justify only when the measure is wide (60+ characters) and `hyphens: auto` works
+for the language in every target engine. Text serifs justify most gracefully; a
+sans with even spacing can justify too on a wide measure, but check the rendered
+rivers rather than assuming. `text-justify: inter-word` keeps letters unspaced.
 
 **Traps.** `text-align: justify` without hyphenation opens rivers of space,
 worst on mobile. `text-align-last: justify` stretches the final line; avoid it.
@@ -132,7 +133,7 @@ stacked `&nbsp;`:
 | U+2009 | thin space | around `×`, between initials (it can break) |
 | U+200A | hair space | between initials, around a closed en dash |
 | U+202F | narrow no-break space | thousands groups, number-unit pairs, French `; : ! ?` and inside « » |
-| U+00A0 | no-break space | keep words together; it also means "do not break" |
+| U+00A0 | no-break space | keep words together; it also means “do not break” |
 
 For code or verse whose spacing carries meaning, use `<pre>` or
 `white-space: pre-wrap`.
@@ -159,13 +160,13 @@ abbr.sc  { font-variant-caps: all-small-caps; letter-spacing: 0.05em; }
 they crowd, and their counters clog at small sizes.
 
 **Traps.** Negative tracking on uppercase. `letter-spacing` also adds space
-after the last letter, which offsets centered labels by one tracking unit;
+after the last letter, which offsets centred labels by one tracking unit;
 compensate with `margin-inline-end: -0.08em` when the alignment matters. Never
 letterspace joining scripts such as Arabic: it breaks the connections between
 letters. Prefer `text-transform: uppercase` over typed capitals so screen
 readers and translation keep the real casing.
 
-### 2.1.7 Don't letterspace the lowercase without a reason
+### 2.1.7 Don’t letterspace the lowercase without a reason
 
 Lowercase letters are fitted by the designer at their intended size. Adding
 space hurts word shapes and reading speed. Legitimate exceptions: very small
@@ -176,7 +177,7 @@ and stop before letters touch.
 
 ### 2.1.8 Kern consistently and modestly or not at all
 
-The font's kerning table is the designer's work; use it everywhere:
+The font’s kerning table is the designer’s work; use it everywhere:
 
 ```css
 body { font-kerning: normal; }
@@ -188,7 +189,7 @@ and breaks in fallback fonts. Hand-kerning is acceptable only for a single
 fixed piece of display type (a logotype-like headline) in one known font, and
 only after `font-kerning: normal` is already on.
 
-### 2.1.9 Don't alter the widths or shapes of letters without cause
+### 2.1.9 Don’t alter the widths or shapes of letters without cause
 
 **Now.**
 
@@ -205,10 +206,10 @@ only after `font-kerning: normal` is already on.
   interpolations, not distortions; use them freely within their ranges.
 - With `font-synthesis: none`, a metric-matched fallback needs its own
   `@font-face` per weight and style (regular, bold, italic) pointing at the
-  local fallback's matching faces; a single weightless fallback face renders
+  local fallback’s matching faces; a single weightless fallback face renders
   bold and italic as regular while the web font loads.
 
-### 2.1.10 Don't stretch the space until it breaks
+### 2.1.10 Don’t stretch the space until it breaks
 
 **Principle.** In lists such as contents pages, space should separate and bind.
 Avoid wide chasms the eye cannot cross and rows of dot leaders.
@@ -232,7 +233,7 @@ When numbers must align in a column (a price list), use
 ### 2.2.1 Choose a basic leading that suits the typeface, text and measure
 
 **Principle.** Leading (baseline to baseline) is the basic vertical unit. It
-depends on the face (large x-height and dark color want more), the size and the
+depends on the face (large x-height and dark colour want more), the size and the
 measure (wider lines want more).
 
 **Now.**
@@ -243,9 +244,9 @@ measure (wider lines want more).
   set to a whole number of body lines (2.2.2), which has no larger children.
 - Body text: roughly 1.4–1.6 on screen. Display: 1.05–1.2. Captions and small
   UI: 1.3–1.45.
-- Leading follows the measure (house band, from Bringhurst's 1.4–1.6 at book
-  measures, Schöndorfer's about 1.3 at 30 characters and 1.5 at 60 to 80, and
-  Imperavi's less on shorter lines). The floor is what `page-audit.js`
+- Leading follows the measure (house band, from Bringhurst’s 1.4–1.6 at book
+  measures, Schöndorfer’s about 1.3 at 30 characters and 1.5 at 60 to 80, and
+  Imperavi’s less on shorter lines). The floor is what `page-audit.js`
   reports as `MT-LH-TIGHT` and what `measure-line.js` prints beside the count:
 
   | Characters per line | Floor | Usual |
@@ -254,7 +255,7 @@ measure (wider lines want more).
   | 45 to 60 | 1.3 rising to 1.4 | 1.4–1.5 |
   | 60 or more | 1.4 | 1.45–1.6 |
 
-  The browser's `normal` is about 1.15–1.2 in most faces, under the floor at
+  The browser’s `normal` is about 1.15–1.2 in most faces, under the floor at
   any book measure. Heavier and larger-x-height faces want the top of the
   usual range; a narrow column with 1.6 looks loose.
 - Browsers split leading equally above and below the line, unlike metal type.
@@ -302,10 +303,10 @@ main text should return on the beat.
   margins collapse to the *larger* one, so a half-line under a heading
   silently becomes a full line. Put each gap in exactly one place.
 - Never write `1lh` for these gaps on the heading itself: `lh` is the
-  *element's* line height, so on an h2 it measures the heading line, not the
+  *element’s* line height, so on an h2 it measures the heading line, not the
   body line.
-- Measure the result: the gap between a heading's bottom and the next
-  paragraph's top (`getBoundingClientRect`) should equal the intended fraction
+- Measure the result: the gap between a heading’s bottom and the next
+  paragraph’s top (`getBoundingClientRect`) should equal the intended fraction
   of `--line`.
 
 - **Keep headings on the beat.** A heading with an arbitrary unitless ratio
@@ -319,23 +320,24 @@ main text should return on the beat.
   Choose the multiple (1, 1.5 or 2 lines) that gives a heading ratio of about
   1.05–1.3; a small heading close to body size, like the 20px h3 above, can sit
   nearer body leading (1.4). Only whole multiples keep a wrapped heading on the
-  beat; 1.5 lines drifts by half a line per extra line. A length line-height is safe here because headings do not pass it
-  to larger children. A strict baseline grid is still fragile (fallback fonts,
-  images of unknown height); the aim is measured steps, not perfection.
+  beat; 1.5 lines drifts by half a line per extra line. A length line-height is
+  safe here because headings do not pass it to larger children. A strict
+  baseline grid is still fragile (fallback fonts, images of unknown height); the
+  aim is measured steps, not perfection.
 - `text-box: trim-both cap alphabetic` trims the half-leading above the cap
   height and below the baseline, so a one-line gap between a heading and a
   paragraph looks like one line rather than one line plus two half-leadings.
-  Apply it to buttons, labels and components outside the measured column.
-  On a page that keeps whole-line intervals, `text-box` trimming and the line grid are
-  alternatives: trimming a heading moves the next block off the grid by the
+  Apply it to buttons, labels and components outside the measured column. On a
+  page that keeps whole-line intervals, `text-box` trimming and the line grid
+  are alternatives: trimming a heading moves the next block off the grid by the
   trimmed amount (0.42 of a line on the editorial example), so either add the
-  trimmed amount back as margin or do not trim there. It is progressive:
-  engines that lack it fall back to normal spacing.
-- `lh` (the element's own line height) is useful for spacing inside a
+  trimmed amount back as margin or do not trim there. It is progressive: engines
+  that lack it fall back to normal spacing.
+- `lh` (the element’s own line height) is useful for spacing inside a
   component: `padding-block: 0.5lh`.
 - Images and embeds: size them in the interval where practical
-  (`block-size: calc(10 * var(--line))` with `object-fit: cover`) or accept the break for
-  images of natural height.
+  (`block-size: calc(10 * var(--line))` with `object-fit: cover`) or accept the
+  break for images of natural height.
 - Set margins explicitly; browser defaults (1em on `p`, `blockquote`, lists)
   are unrelated to the leading.
 
@@ -379,23 +381,24 @@ one and a half lines takes a smaller unit, not a fraction: on a 4px grid a
 - Line-height as a length belongs on leaf blocks only (2.2.1): on a list or a
   container it is inherited as a fixed length and larger children overlap.
 - Take the unit from the body line (a half or a third of it). Do not shrink
-  the root font size to make `1rem` the unit: that overrides the reader's
+  the root font size to make `1rem` the unit: that overrides the reader’s
   default size (MT-ROOT-PX).
 - Each gap lives in one place: this recipe puts it in the bottom margin, so
   drop the `* + *` top-margin rule above, or the margins collapse.
 - Do not `text-box` trim an element on the grid: the shift already accounts
   for the half-leading that trimming removes.
 - Images and embeds break the grid unless sized in whole units.
-- The shift centres the cap height while the browser centres the font's whole
-  content area, so baselines land within about a pixel, not exactly. Check
-  the rendered page with `page-audit.js page.html --baseline --u
-  --baseline-scope .prose`. It reads the unit from the region as the page
-  computes it at 1280, 768 and 375px (a fixed `8px` or `0.5rem` works too),
-  finds the grid's origin itself, reports MT-BASELINE-DRIFT for blocks more
-  than 1px off (`--baseline-tolerance 0.5px` for a stricter design) and
-  names any line-height that is not a whole number of units. A fluid unit
-  rarely resolves to whole pixels, so expect sub-pixel rounding there.
-  `cap` works in current Chromium, Firefox and Safari (17.2 and later).
+- The shift centres the cap height while the browser centres the font’s whole
+  content area, so baselines land within about a pixel, not exactly. Check the
+  rendered page with
+  `page-audit.js page.html --baseline --u --baseline-scope .prose`. It reads the
+  unit from the region as the page computes it at 1280, 768 and 375px (a fixed
+  `8px` or `0.5rem` works too), finds the grid’s origin itself, reports
+  MT-BASELINE-DRIFT for blocks more than 1px off (`--baseline-tolerance 0.5px`
+  for a stricter design) and names any line-height that is not a whole number of
+  units. A fluid unit rarely resolves to whole pixels, so expect sub-pixel
+  rounding there. `cap` works in current Chromium, Firefox and Safari (17.2 and
+  later).
 
 ---
 
@@ -444,9 +447,9 @@ If the quote is set smaller, keep the gaps around it in body-line units so
 the main text returns on the beat. Use `<blockquote>` with `<cite>` or a
 `<figcaption>` for the source.
 
-### 2.3.4 Indent or center verse quotations
+### 2.3.4 Indent or centre verse quotations
 
-Verse keeps its own line breaks and spacing. Center it on its longest line,
+Verse keeps its own line breaks and spacing. Centre it on its longest line,
 not on each line:
 
 ```css
@@ -458,7 +461,7 @@ not on each line:
 }
 ```
 
-Use `pre-wrap` when the poem's internal indents matter, and set the text font
+Use `pre-wrap` when the poem’s internal indents matter, and set the text font
 (`<pre>` defaults to monospace).
 
 ---
@@ -484,7 +487,7 @@ Use `pre-wrap` when the poem's internal indents matter, and set the text font
 - Do not hyphenate headings, UI labels, links, code, URLs or names:
   `hyphens: manual` on those.
 - Many designers prefer 3 before as well (`6 3 3`) for readability; 2 is
-  Bringhurst's minimum.
+  Bringhurst’s minimum.
 
 ### 2.4.3 Avoid more than three consecutive hyphenated lines
 
@@ -510,7 +513,7 @@ plain space), so replace that space after formatting:
 
 ```js
 const fmt = new Intl.NumberFormat(lang, { style: 'unit', unit: 'gigabyte' });
-const bound = fmt.format(250).replace(/ /g, ' ');
+const bound = fmt.format(250).replace(/ /g, '\u00a0');
 ```
 
 Verify the rendered DOM, not the template: a static `10&nbsp;GB` in the HTML
@@ -518,15 +521,15 @@ is lost if a script re-renders the cell.
 
 Bind short qualifiers to their number as well: `up&nbsp;to&nbsp;18&nbsp;h`,
 `from&nbsp;€1,200`, `jopa&nbsp;18&nbsp;h`, `alk.&nbsp;1&nbsp;200&nbsp;€`,
-`ca.&nbsp;3&nbsp;kg`. A stranded "up" or "from" at a line end reads as a
+`ca.&nbsp;3&nbsp;kg`. A stranded “up” or “from” at a line end reads as a
 fragment. In table cells, `white-space: nowrap` is a sensible extra guard.
 
 ### 2.4.8 Never begin a page with the last line of a multi-line paragraph
 
-The rule is about pages: a paragraph's last line should not open a new page.
+The rule is about pages: a paragraph’s last line should not open a new page.
 Screens do not paginate, so on screen the related problem is a single short
-word alone on a paragraph's last line, which typesetters call a *runt* (their
-term, not Bringhurst's).
+word alone on a paragraph’s last line, which typesetters call a *runt* (their
+term, not Bringhurst’s).
 
 ```css
 .prose p  { text-wrap: pretty; }   /* avoids runts, evens the rag */
@@ -547,7 +550,7 @@ words instead of `<br>`, which breaks at other widths.
 
 ## 3.1 Size
 
-### 3.1.1 Don't compose without a scale
+### 3.1.1 Don’t compose without a scale
 
 **Principle.** Use a modest set of distinct, related sizes, either the
 traditional scale (6 7 8 9 10 11 12 14 16 18 21 24 36 48 60 72) or one of your
@@ -564,9 +567,10 @@ own devising.
   negative as size grows; caps and small labels get positive tracking.
 - Express spacing tokens as multiples of the base line so headings and body
   share one rhythm.
-- Fluid sizes: `clamp(1.75rem, 1.5rem + 1vi, 2.375rem)` (a 1.36× range); the `rem` term keeps
-  zoom working. Fluid sizing belongs to display roles; body, small, caption
-  and label sizes stay fixed `rem`, so they double exactly at 200% zoom.
+- Fluid sizes: `clamp(1.75rem, 1.5rem + 1vi, 2.375rem)` (a 1.36× range); the
+  `rem` term keeps zoom working. Fluid sizing belongs to display roles; body,
+  small, caption and label sizes stay fixed `rem`, so they double exactly at
+  200% zoom.
 - **Body text for viewing distance** (convention). Rutter and Schöndorfer
   step body text up on wide screens, read from further away: 16px on phones,
   18px from about 60em, 20 to 22px on large monitors. A step is a media query
@@ -576,7 +580,7 @@ own devising.
   enough to stay over the 1.6× bar (`MT-ZOOM-GROWTH` reports reading text
   under it), set the steps in `rem` inside `em` media queries, and never step
   below 16px.
-- **Zoom math.** Zoom doubles `rem` but halves the CSS viewport, so the `vi`
+- **Zoom maths.** Zoom doubles `rem` but halves the CSS viewport, so the `vi`
   term does not grow: on a wide window a fluid size reaches well under 2× at
   200% zoom (a hero spanning 2× between its min and max can land near 1.3×).
   WCAG 1.4.4 asks that text *can* reach 200%; browsers zoom to 500%, which
@@ -586,24 +590,25 @@ own devising.
   (CSS viewport 720px, 1rem = 32 device px, 1vw = 7.2 CSS px = 14.4 device px).
 - **When the request fixes the range.** A brief that asks for 32px on a phone
   and 60px on a desktop sets a 1.875× range, and a single ramp across it grows
-  only about 1.41× at 200% zoom on a 1280px window. Keep the requested sizes
-  and change the shape instead: an **early max** ends the ramp by about 840px,
-  so a 1280px window at 200% (a 640px CSS viewport) still gets 0.8 of the
-  maximum; **two slopes**, `clamp(2rem, min(0.8708rem + 5.0185vi, 2.1808rem +
-  1.7435vi), 3.75rem)`, climb steeply to 640px and gently after it, so both
-  requested sizes hold exactly. `scripts/type-scale.js --fit 2rem:3.75rem`
-  computes both and shows their growth on 1024, 1280, 1440 and 1920px windows;
-  neither reaches 1.6× on every window, so state the trade.
-- **Zoom and hierarchy pull against each other.** Narrow fluid ranges help
-  zoom but compress the scale at the small end: if every heading starts close
-  to its neighbour at 360px, the steps collapse (22 over 20px is a 1.10 step,
-  which reads as a mistake). Resolve it by keeping only the top one or two
-  roles fluid (hero, h1) and setting h3 and h4 as fixed `rem` sizes a clear
-  step apart (aim for 1.2–1.25×, never below about 1.15× at any width), or by dropping a heading
-  level. Check both constraints in the same script: adjacent ratios at 360px
-  and 1440px, and the 200% zoom ratio at the worst window.
+  only about 1.41× at 200% zoom on a 1280px window. Keep the requested sizes and
+  change the shape instead: an **early max** ends the ramp by about 840px, so a
+  1280px window at 200% (a 640px CSS viewport) still gets 0.8 of the maximum;
+  **two slopes**,
+  `clamp(2rem, min(0.8708rem + 5.0185vi, 2.1808rem + 1.7435vi), 3.75rem)`, climb
+  steeply to 640px and gently after it, so both requested sizes hold exactly.
+  `scripts/type-scale.js --fit 2rem:3.75rem` computes both and shows their
+  growth on 1024, 1280, 1440 and 1920px windows; neither reaches 1.6× on every
+  window, so state the trade.
+- **Zoom and hierarchy pull against each other.** Narrow fluid ranges help zoom
+  but compress the scale at the small end: if every heading starts close to its
+  neighbour at 360px, the steps collapse (22 over 20px is a 1.10 step, which
+  reads as a mistake). Resolve it by keeping only the top one or two roles fluid
+  (hero, h1) and setting h3 and h4 as fixed `rem` sizes a clear step apart (aim
+  for 1.2–1.25×, never below about 1.15× at any width), or by dropping a heading
+  level. Check both constraints in the same script: adjacent ratios at 360px and
+  1440px, and the 200% zoom ratio at the worst window.
 - Set `font-size: 100%` (or nothing) on `:root`. A `px` value there overrides
-  the reader's default size. `62.5%` stays relative to it, but makes 1rem 10px,
+  the reader’s default size. `62.5%` stays relative to it, but makes 1rem 10px,
   so every inherited size has to be restated and third-party components that
   assume 16px come out small.
 - Use `font-optical-sizing: auto` with variable fonts that have an `opsz` axis,
@@ -712,7 +717,7 @@ for rec in g.FeatureList.FeatureRecord:
 ```
 
 A missing `font-weight` descriptor on a variable font is not a bug in current
-engines: it behaves as `auto` and uses the font's own `wght` range (measured
+engines: it behaves as `auto` and uses the font’s own `wght` range (measured
 in Chromium). Declaring the range explicitly is still clearer.
 
 ---
@@ -729,6 +734,18 @@ spaced periods consistently; primes (′ ″) only for feet, inches and minutes.
 Where a dash is wanted as sentence punctuation, Bringhurst prefers a spaced en
 dash to a closed em dash; a house style that avoids dashes entirely overrides
 both.
+
+**Apostrophes at the start of a word.** Smart quotes turn the mark the wrong
+way before a shortened word or year: `‘90s`, `‘til`, `rock ‘n’ roll`. It is an
+apostrophe wherever something is left out, so set ’90s, ’til and ’n’
+([Butterick](https://practicaltypography.com/apostrophes.html), [Donny
+Truong](https://prowebtype.com/discerning-typographic-details/)); `MT-QUOTES`
+reports it. The Hawaiian ʻokina is a letter and does open upwards.
+
+**Signs that look alike.** A temperature takes the degree sign ° (U+00B0), not
+the ordinal º (U+00BA) or the ring ˚ (U+02DA); `MT-PUNCT` reports them before C
+and F. © takes a space after it, ™ and ® close up to the name
+([Typewolf](https://www.typewolf.com/cheatsheet)).
 
 **Case-sensitive forms.** With caps, `font-feature-settings: "case"` raises
 hyphens, parentheses and brackets to cap height.
@@ -752,12 +769,12 @@ of the first line in small caps if you want the classic opening.
 
 **Hanging punctuation.** `hanging-punctuation: first last` (Safari only) hangs
 opening quotes into the margin. Elsewhere, a pull quote can hang its opening
-mark with a negative `text-indent` equal to the quote's width.
+mark with a negative `text-indent` equal to the quote’s width.
 
 **Notes.** A raised figure must not disturb the lines. Browsers give `sup` a
 line height of its own and lift it, which opened one line from 24px to 27.4px
 at 16px on 1.5 (measured in Chromium; `MT-NOTE-LEADING` reports it). Take the
-line height away, or use the font's own raised figures, which stay inside the
+line height away, or use the font’s own raised figures, which stay inside the
 line:
 
 ```css
@@ -766,11 +783,13 @@ sup, sub { font-size: 0.7em; line-height: 0; }
 ```
 
 [`font-variant-position`](https://developer.mozilla.org/en-US/docs/Web/CSS/font-variant-position)
-is worth it only where the font has the figures (`sups` in
-`font-features.py`); otherwise the browser draws smaller ones itself. In the
-note itself the number is full size, not raised
+is worth it only where the font has the figures (`sups` in `font-features.py`);
+otherwise the browser draws smaller ones itself. In the note itself the number
+is full size, not raised
 ([Butterick](https://typographyforlawyers.com/footnotes.html)), and may hang in
 the margin. Set notes a step smaller than the text but not under 12px (house
-floor), with the text's leading and a measure of their own. Put the marker
-after the punctuation in English, link it both ways and give the link an
-accessible name such as "Note 3".
+floor), with the text’s leading and a measure of their own. Where symbols stand
+in for numbers, their order is \*, † and ‡
+([Typewolf](https://www.typewolf.com/cheatsheet)). Put the marker after the
+punctuation in English, link it both ways and give the link an accessible name
+such as “Note 3”.

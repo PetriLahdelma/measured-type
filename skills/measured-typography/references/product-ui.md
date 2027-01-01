@@ -2,7 +2,7 @@
 
 Bringhurst wrote about books, and most of `rules.md` is about reading text.
 Dashboards, admin tools and data tables are a different kind of text (see
-SKILL.md §1, "Interface and data"): short strings scanned rather than read,
+SKILL.md §1, “Interface and data”): short strings scanned rather than read,
 numbers compared down a column and labels that name things. The reading rules
 on measure, paragraphs and hyphenation mostly do not apply; these do.
 `scripts/page-audit.js` runs the checks named below.
@@ -20,7 +20,7 @@ not line up and a counter jitters as it changes. Set
 timers and anything that updates in place. Some faces have no `tnum` at all
 (Georgia, DM Sans, Rubik and Merriweather in the calibration); for those the
 CSS does nothing and the column needs another face. Check: `MT-TABULAR` draws
-`1` and `0` in the cell's own font and flags a difference over 2%; it draws
+`1` and `0` in the cell’s own font and flags a difference over 2%; it draws
 single glyphs, because Arial and Helvetica kern the pair `11` and would
 otherwise look proportional.
 
@@ -67,13 +67,13 @@ code and caseless scripts such as Arabic are not labels to track.
 
 **A floor for interface text** (house heuristic). WCAG sets no minimum size,
 but text under 12px at the default zoom is hard for many readers and fails
-first when the reader's own settings shrink it. Check: `MT-UI-SIZE` flags
+first when the reader’s own settings shrink it. Check: `MT-UI-SIZE` flags
 visible interface text under 12px.
 
 ## Status text and badges
 
-**Colour is never the only signal** (WCAG 1.4.1; standard). "Failed" in red
-and "Passed" in green must also differ in word, icon or shape, because about
+**Colour is never the only signal** (WCAG 1.4.1; standard). “Failed” in red
+and “Passed” in green must also differ in word, icon or shape, because about
 one in twelve men cannot tell those reds and greens apart. Badges keep their
 word.
 

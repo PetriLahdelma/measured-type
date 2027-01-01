@@ -38,5 +38,5 @@ test('DS4 the report names what bypasses the system and leaves page overrides to
 });
 
 test('DS5 fine-tune.md points to the design system pass', () => {
-  assert.match(flat('references/fine-tune.md'), /project's own system\.\*\*[^*]*design-system\.md/);
+  assert.match(flat('references/fine-tune.md'), /project’s own system\.\*\*[^*]*design-system\.md/);
 });

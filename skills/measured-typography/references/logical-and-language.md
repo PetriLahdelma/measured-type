@@ -18,7 +18,7 @@ vertical edition is a content change, not a CSS rewrite.
 
 ## Think in flow, not sides
 
-Bringhurst's vocabulary is physical because he wrote for left-to-right books.
+Bringhurst’s vocabulary is physical because he wrote for left-to-right books.
 Translate it:
 
 | Bringhurst | Flow-relative meaning | CSS |
@@ -54,8 +54,8 @@ Translate it:
 | `background-position: left` | no logical keyword; flip with `:dir(rtl)` |
 | `transform: translateX()` | physical by nature; flip with `:dir(rtl)` when directional |
 
-**Convert, don't redesign.** Map each physical value to the logical value that
-keeps today's LTR rendering identical: `text-align: right` becomes `end` (not
+**Convert, don’t redesign.** Map each physical value to the logical value that
+keeps today’s LTR rendering identical: `text-align: right` becomes `end` (not
 `start`), `margin-right` becomes `margin-inline-end`, `float: left` becomes
 `float: inline-start`. If the original choice looks wrong, raise it as a
 separate design note; never fold a redesign into the RTL conversion, or the
@@ -85,7 +85,7 @@ Flexbox and grid are already flow-relative: `justify-content: flex-start`,
 - Set direction with the HTML `dir` attribute, not CSS `direction`. Direction
   is a property of the content; CSS may be stripped (reader modes, feeds) and
   `:dir()` reads the attribute.
-- `lang` selects the hyphenation dictionary, `quotes: auto`, the font's `locl`
+- `lang` selects the hyphenation dictionary, `quotes: auto`, the font’s `locl`
   forms (localized glyphs), line-breaking rules, screen-reader voice and
   spell-check. Put it on `<html>` and on every passage in another language,
   including single words and names that need correct hyphenation.
@@ -108,7 +108,7 @@ In RTL pages, numbers stay LTR automatically, but some strings need help:
 ## Mirroring
 
 Mirror only what has direction: back/forward arrows, chevrons in breadcrumbs
-and "next" links, progress bars, list bullets set as images, the side a
+and “next” links, progress bars, list bullets set as images, the side a
 drawer opens from.
 
 ```css
@@ -138,8 +138,8 @@ which must stay monospace and `dir="ltr"`.
 
 ## Script-specific typography
 
-- **Joining scripts** (Arabic, Syriac, N'Ko, many Indic scripts): no
-  `letter-spacing`; it breaks connections. Emphasis by weight or color, not by
+- **Joining scripts** (Arabic, Syriac, N’Ko, many Indic scripts): no
+  `letter-spacing`; it breaks connections. Emphasis by weight or colour, not by
   tracking or caps (there are no caps). Justification uses kashida
   (elongation), which `text-justify` may or may not support; set ragged unless
   tested.
@@ -208,7 +208,7 @@ new Intl.NumberFormat('fi-FI', { style: 'currency', currency: 'EUR' }).format(10
 new Intl.NumberFormat('sv-SE', { style: 'percent' }).format(0.5);   // "50 %"
 // Unit style uses a PLAIN space; bind it yourself:
 new Intl.NumberFormat('fi-FI', { style: 'unit', unit: 'gigabyte' })
-  .format(250).replace(/ /g, ' ');                            // "250 Gt"
+  .format(250).replace(/ /g, '\u00a0');                       // "250 Gt"
 ```
 
 Note that Finnish unit output is `Gt`/`Tt` (gigatavu, teratavu). Many Finnish
@@ -227,7 +227,7 @@ Enable `hyphens: auto` for reading text in these languages and check each
 engine, because dictionary coverage varies; where it is missing, insert soft
 hyphens (`&shy;`) at render time with a pattern-based hyphenator, at least for
 headings and cards. Add `overflow-wrap: break-word` as the last line of
-defense for strings no dictionary knows.
+defence for strings no dictionary knows.
 
 Diacritics: Å, Ä and Ö reach above the cap height. Tight display leading
 (below about 1.05) and `overflow: hidden` on headings can clip them; test

@@ -43,7 +43,7 @@ test('FT1 SKILL.md opens its workflows with the fine-tune pass and keeps what th
 
 test('FT2 the passes come in order, with when to stop and what to report, and no verdict', () => {
   const text = read('references/fine-tune.md');
-  const order = ['Line length and leading', 'Scale and weight', 'Space', 'Figures', 'Punctuation and hard spaces', "The font's own forms", 'Line breaks'];
+  const order = ['Line length and leading', 'Scale and weight', 'Space', 'Figures', 'Punctuation and hard spaces', 'The font’s own forms', 'Line breaks'];
   let last = -1;
   for (const name of order) {
     const at = text.search(new RegExp(`^### \\d\\. ${name}$`, 'm'));

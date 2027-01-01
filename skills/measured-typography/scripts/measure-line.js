@@ -230,6 +230,11 @@ function sampleDocument(cssHref, className, lang) {
 
 async function main() {
   const args = process.argv.slice(2);
+  const usage = 'usage: measure-line.js <url|file.html> [selector] | --css file.css [--class prose] [--lang en] [--width px] [--zoom N] [--solve N] [--json]';
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log(usage);
+    return;
+  }
   const opt = (name, fallback) => {
     const i = args.indexOf(`--${name}`);
     if (i === -1) return fallback;
@@ -262,7 +267,7 @@ async function main() {
   if (!Number.isFinite(zoom) || zoom <= 0) fail('--zoom needs a number, for example 2 for 200%');
 
   if (!css && !args.length) {
-    console.error('usage: measure-line.js <url|file.html> [selector] | --css file.css [--class prose]');
+    console.error(usage);
     process.exit(2);
   }
 

@@ -20,10 +20,10 @@ node --test scripts/test/<name>.test.js          # one file
 ```
 
 From the repository root, `npm run gate` runs the prose check and every test;
-it is what "done" is checked against.
+it is what “done” is checked against.
 
 Set `MT_PYTHON` to a Python that has fontTools (a virtual environment; see
-CONTRIBUTING.md, "Set up"), or the eleven fontTools-backed tests skip with a
+CONTRIBUTING.md, “Set up”), or the eleven fontTools-backed tests skip with a
 reason.
 
 ## Rules
@@ -49,8 +49,9 @@ reason.
 - **Claims need evidence.** Every rule, number and statement in SKILL.md and
   `references/` is either measured by a script or cited (Bringhurst section,
   WCAG criterion, specification URL). Paraphrase sources; do not paste them.
-- **Style for prose:** no em dashes, no middle dots, no comma before the "and"
-  or "or" that ends a list, British spelling outside code.
+- **Style for prose:** no em dashes, no middle dots, no comma before the “and”
+  or “or” that ends a list, curly quotes and British spelling outside code.
+  `npm run prose` checks them.
 
 ## Commits and pull requests
 
