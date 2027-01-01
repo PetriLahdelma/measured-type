@@ -58,9 +58,10 @@ function parseCss(source, lineOffset = 0) {
     const raw = buf.trim();
     const i = raw.indexOf(':');
     if (stack.length && i > 0) {
-      const prop = raw.slice(0, i).trim().toLowerCase();
+      const name = raw.slice(0, i).trim();
+      const prop = name.startsWith('--') ? name : name.toLowerCase(); // custom properties keep their case
       if (/^(--[\w-]+|[-a-z]+)$/.test(prop)) {
-        const value = raw.slice(i + 1).trim().replace(/\s*!important$/i, '');
+        const value = raw.slice(i + 1).trim().replace(/!important$/i, '').trimEnd();
         stack[stack.length - 1].decls.push({ prop, value, line: bufLine, endLine: line });
       }
     }
@@ -176,11 +177,32 @@ function zoomProfile(f) {
 // ---------- rules ----------
 
 const HEADING = /(^|[\s,>+~(.#])h[1-6]\b|heading|title|display|hero|headline/i;
-const READING = /(^|[\s,>+~(])(body|p|li|dd|blockquote|article|main)\b|prose|content|post|entry|doc|copy|reading/i;
+const READING_ELEMENT = /(^|[\s,>+~(])(body|p|li|dd|blockquote|article|main)\b/i;
+// Spec 0048 LA2: names are read word by word, so .copyright, .postcode and .docked are not reading text,
+// and neither is a control or a mark named after the text it serves (.copy-button, .post-icon).
+const READING_WORD = /^(prose|contents?|posts?|blogpost|entry|entries|docs?|document|copy|reading)$/;
+const CONTROL_WORD = /^(button|btn|icon|badge|toggle|trigger|tooltip)$/;
+// Every part ends in a note marker, whose line height is 0 so that it does not push lines apart.
+const RAISED = /^(?:[^,]*[\s>+~])?(?:sup|sub)(?:[.:#[][^,]*)?(?:,(?:[^,]*[\s>+~])?(?:sup|sub)(?:[.:#[][^,]*)?)*$/i;
+const nameWords = (name) => name.replace(/([a-z\d])([A-Z])/g, '$1-$2').toLowerCase().split(/[^a-z\d]+/).filter(Boolean);
+const isReading = (sel) => READING_ELEMENT.test(sel) || sel.split(/[\s,>+~]+/).some((part) => {
+  const words = nameWords(part);
+  return words.some((w) => READING_WORD.test(w)) && !words.some((w) => CONTROL_WORD.test(w));
+});
 // A selector whose subject (the last compound of any of its parts) is a paragraph-level reading element.
 const READING_LEAF = /(^|[\s>+~,])(p|li|dd|blockquote)([.:#[][^\s>+~,]*)?\s*(,|$)/i;
 const CONTAINER = /prose|article|main|content|container|wrap|page|body|doc|post|entry|column|(^|[\s,>+~(])p\b/i;
-const SIZE_TOKEN = /size|font|text|fs\b|step|scale|display|hero|h[1-6]|heading|title|type/i;
+// Spec 0048 LA1: whether a custom property holds a text size, by the words of its name. A word for a box
+// settles it, and a word that fits boxes as well as text counts unless the property is used for boxes only.
+// A property left out here is still checked wherever a font size is set from it.
+const TYPE_WORD = /^(fonts?|text|fs|fz|heading|headline|title|type|typography|h[1-6])$/;
+const EITHER_WORD = /^(sizes?|steps?|scale|display|hero)$/;
+const BOX_WORD = /^(width|height|w|h|gap|space|spacing|margin|padding|inset|offset|gutter|columns?|radius|images?|img|icons?|avatar|logo|container|grid|viewport|context|section|block|inline|breakpoint|screen|border|shadow|indent|leading|tracking|weight|family|color|colour)$/;
+function isSizeToken(name, uses) {
+  const words = nameWords(name).flatMap((w) => (/^(fontsize|textsize)$/.test(w) ? ['font', 'size'] : w));
+  if (words.some((w) => BOX_WORD.test(w))) return false;
+  return words.some((w) => TYPE_WORD.test(w)) || (words.some((w) => EITHER_WORD.test(w)) && (uses?.text.has(name) || !uses?.other.has(name)));
+}
 const PHYSICAL = /^(margin|padding|border)-(left|right)(-|$)|^(left|right)$|^border-(top|bottom)-(left|right)-radius$/;
 
 // A font size that uses vw/vi, evaluated at zoom: [rule, severity, measured, fix] or null.
@@ -210,12 +232,64 @@ function fluid(v, label, skip) {
 const INTERP = 'var(--mt-interp)'; // stands in for ${...} in a styled template
 const TOKEN_CHECKED = /^(font-size|line-height|letter-spacing)$/;
 
-// Every value each custom property is given in a source, by name.
-function collectVars(source, vars) {
-  for (const m of stripLineComments(source, { slashSlash: false }).matchAll(/(?<![\w-])(--[a-zA-Z_][\w-]*)\s*:\s*([^;{}]+?)\s*(?:!important\s*)?(?=[;}])/g)) {
-    if (!vars.has(m[1])) vars.set(m[1], new Set());
-    vars.get(m[1]).add(m[2].trim().toLowerCase());
+// The declarations of a source, roughly: the text between one of ; { } and the next, with what ended it.
+function segments(source) {
+  const text = stripLineComments(source, { slashSlash: false });
+  const out = [];
+  let from = 0;
+  for (const m of text.matchAll(/[;{}]/g)) {
+    out.push([text.slice(from, m.index), m[0]]);
+    from = m.index + 1;
   }
+  return out;
+}
+
+// Every value each custom property is given in a source, by name, and what each is used for.
+function collectVars(source, vars, uses) {
+  const users = (text) => [...text.matchAll(/var\(\s*(--[a-zA-Z_][\w-]*)/g)].map((m) => m[1]);
+  for (const [text, end] of segments(source)) {
+    const m = end === '{' ? null : /(?<![\w-])(--[a-zA-Z_][\w-]*)\s*:/.exec(text);
+    const value = m ? text.slice(m.index + m[0].length).trim().replace(/!important$/i, '').trim() : '';
+    if (value) {
+      if (!vars.has(m[1])) vars.set(m[1], new Set());
+      vars.get(m[1]).add(value.toLowerCase());
+    }
+    if (!text.includes('var(')) continue;
+    if (m) for (const u of users(text)) uses.links.push([m[1], u]);
+    else for (const u of users(text)) uses[/(?<![\w-])font(-size)?\s*:/.test(text) ? 'text' : 'other'].add(u);
+  }
+  for (const m of source.matchAll(/(?<![\w$])fontSize['"]?\s*:\s*[^,;{}\n]{0,200}?var\(\s*(--[\w-]+)|(?<![\w-])text-(?:\[[^\]\s]{0,200}?var\(|\((?:length:)?)(--[\w-]+)/g)) uses.text.add(m[1] ?? m[2]);
+}
+
+// A property used in the value of a text size is one too, however long the chain.
+function settleUses(uses) {
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [holder, used] of uses.links) {
+      for (const kind of ['text', 'other']) if (uses[kind].has(holder) && !uses[kind].has(used)) { uses[kind].add(used); grew = true; }
+    }
+  }
+  return uses;
+}
+
+// Spec 0048 LA3: the size and line height a font shorthand sets, or null when it sets none that can be read.
+function fontShorthand(value) {
+  for (let i = 0; i < value.length;) {
+    if (/\s/.test(value[i])) { i++; continue; }
+    if (/["',]/.test(value[i])) return null; // a family came first
+    const fn = /^(?:clamp|min|max|calc)\(/.exec(value.slice(i, i + 6));
+    let end = fn ? closing(value, i + fn[0].length - 1) + 1 : i;
+    if (fn && !end) return null;
+    if (!fn) while (end < value.length && !/[\s/,]/.test(value[end])) end++;
+    const token = value.slice(i, end);
+    if (fn || /^[\d.]+(?:[a-z]+|%)$/.test(token)) {
+      const rest = value.slice(end);
+      const lh = /^\s*\/\s*([^\s/]+)\s/.exec(rest);
+      return { size: token, lineHeight: lh && !lh[1].includes('(') ? lh[1] : null };
+    }
+    i = Math.max(end, i + 1);
+  }
+  return null;
 }
 
 // value with each var() replaced by the one value its property has, or by its fallback when the
@@ -250,6 +324,8 @@ function resolveVars(value, vars, depth = 0) {
   return { value: out + value.slice(i), names };
 }
 
+const ICON_FONT = /icon|icomoon|awesome|glyph|fontello|material symbols|feather/i;
+
 function lintCss(blocks, file, opts, out) {
   const decls = blocks.flatMap((b) => b.decls);
   const smallCapsSynthOff = decls.some((d) =>
@@ -265,9 +341,12 @@ function lintCss(blocks, file, opts, out) {
     // font-display decides when a downloaded face may be used; a face with only local() sources downloads nothing.
     const localOnly = b.decls.some((d) => d.prop === 'src' && !/url\(/i.test(d.value) && /local\(/i.test(d.value));
     const display = b.decls.find((d) => d.prop === 'font-display');
-    if (/^@font-face/i.test(sel) && !localOnly && !display) {
+    // Spec 0048 LA4: until an icon font arrives its fallback is a stray letter or an empty box, so hiding it is right.
+    const family = b.decls.find((d) => d.prop === 'font-family');
+    const icons = Boolean(family) && ICON_FONT.test(family.value);
+    if (/^@font-face/i.test(sel) && !localOnly && !icons && !display) {
       add('MT-FONT-DISPLAY', 'LOW', b, '@font-face without font-display', 'font-display: swap (or optional)');
-    } else if (/^@font-face/i.test(sel) && !localOnly && /^(block|auto)$/i.test(display.value.trim())) {
+    } else if (/^@font-face/i.test(sel) && !localOnly && !icons && /^(block|auto)$/i.test(display.value.trim())) {
       add('MT-FONT-DISPLAY', 'LOW', display, `font-display: ${display.value.trim()} hides the text for up to 3 seconds while the font loads`, 'font-display: swap (or optional)');
     }
     const isRoot = /^(html|:root)$/i.test(sel);
@@ -280,12 +359,29 @@ function lintCss(blocks, file, opts, out) {
       const twin = b.decls.find((t) => t.prop === `${m[1]}${m[2] === 'left' ? 'right' : 'left'}${m[3]}`);
       if (twin && twin.value.trim().toLowerCase() === d.value.trim().toLowerCase()) symmetric.add(d);
     }
-    for (const d of b.decls) {
+    const decls = b.decls.flatMap((d) => {
+      if (d.prop !== 'font' || d.value.includes(INTERP)) return d;
+      let value = d.value.toLowerCase();
+      let names = [];
+      if (/var\(/.test(value)) {
+        const got = resolveVars(value, opts.vars);
+        if (!got) { if (opts.skipped) opts.unresolved = (opts.unresolved || 0) + 1; return d; }
+        ({ value, names } = got);
+      }
+      const set = fontShorthand(value);
+      if (!set) return d;
+      const part = (prop, v) => ({ ...d, prop, value: v, font: { value: d.value, names } });
+      return [d, part('font-size', set.size), ...(set.lineHeight ? [part('line-height', set.lineHeight)] : [])];
+    });
+    for (const d of decls) {
       let v = d.value.toLowerCase();
-      let rule = `${sel} { ${d.prop}: ${d.value} }`;
+      let rule = d.font ? `${sel} { font: ${d.font.value} }` : `${sel} { ${d.prop}: ${d.value} }`;
       // Spec 0034 CJ5: a value behind a token is checked with the token's value.
       let via = null;
-      if (!d.prop.startsWith('--') && /var\(/.test(v) && !v.includes(INTERP)) {
+      if (d.font?.names.length) {
+        via = { value: v, names: d.font.names.filter(([, val]) => /\d/.test(val)) };
+        rule += ` (${d.font.names.map(([n, val]) => `${n}: ${val}`).join(', ')})`;
+      } else if (!d.prop.startsWith('--') && /var\(/.test(v) && !v.includes(INTERP)) {
         via = resolveVars(v, opts.vars);
         if (via) {
           v = via.value;
@@ -293,9 +389,9 @@ function lintCss(blocks, file, opts, out) {
         } else if (TOKEN_CHECKED.test(d.prop) && opts.skipped) opts.unresolved = (opts.unresolved || 0) + 1;
       }
       // A fluid size token is reported at its definition, not again where it is used.
-      const reported = via && via.names.length && via.names.every(([n]) => SIZE_TOKEN.test(n));
+      const reported = via && via.names.length && via.names.every(([n]) => isSizeToken(n, opts.uses));
 
-      const sizeish = d.prop === 'font-size' || (d.prop.startsWith('--') && SIZE_TOKEN.test(d.prop));
+      const sizeish = d.prop === 'font-size' || (d.prop.startsWith('--') && isSizeToken(d.prop, opts.uses));
       const fluidHit = sizeish && !reported && fluid(v, rule, (why) => opts.skipped?.push(`${path.basename(file)}:${d.line} (${d.prop}: ${d.value}): ${why}; measure with page-audit.js`));
       if (sizeish && /\d(cq[wihb]|cqmin|cqmax)\b/.test(v)) opts.skipped?.push(`container units in ${path.basename(file)}:${d.line} (${d.prop}: ${d.value}) need the container's size; measure with page-audit.js`);
       if (fluidHit) add(fluidHit[0], fluidHit[1], d, fluidHit[2], fluidHit[3]);
@@ -303,14 +399,14 @@ function lintCss(blocks, file, opts, out) {
         if (/^[\d.]+px$/.test(v)) add('MT-ROOT-PX', 'MEDIUM', d, `${rule} overrides the reader's default size`, 'font-size: 100% (or leave it unset)');
         else if (/^[\d.]+%$/.test(v) && parseFloat(v) < 100) add('MT-ROOT-PX', 'LOW', d, `${rule} makes 1rem ${(parseFloat(v) * 0.16).toFixed(1)}px`, 'font-size: 100% with rem tokens');
       }
-      if (d.prop === 'font-size' && !isRoot && /^[\d.]+px$/.test(v) && READING.test(sel) && !HEADING.test(sel)) {
-        const whole = via && via.names.length === 1 && /^var\(\s*--[\w-]+\s*\)$/.test(d.value.trim());
+      if (d.prop === 'font-size' && !isRoot && /^[\d.]+px$/.test(v) && isReading(sel) && !HEADING.test(sel)) {
+        const whole = via && !d.font && via.names.length === 1 && /^var\(\s*--[\w-]+\s*\)$/.test(d.value.trim());
         add('MT-FONT-PX', 'MEDIUM', d, rule, `${whole ? via.names[0][0] : 'font-size'}: ${+(parseFloat(v) / 16).toFixed(4)}rem`);
       }
       if (d.prop === 'line-height' && !HEADING.test(sel) && !/var\(/.test(v)) {
         if (/\d(px|em|rem|%)$/.test(v)) {
           add('MT-LH-LENGTH', 'MEDIUM', d, `${rule} is inherited as a fixed length`, 'a unitless value, for example 1.5');
-        } else if (/^[\d.]+$/.test(v) && parseFloat(v) < 1.3 && (READING.test(sel) || isRoot)) {
+        } else if (/^[\d.]+$/.test(v) && parseFloat(v) < 1.3 && ((isReading(sel) && !RAISED.test(sel)) || isRoot)) {
           add('MT-LH-TIGHT', 'MEDIUM', d, `${rule} on reading text`, 'about 1.4 to 1.6 for body text');
         }
       }
@@ -364,20 +460,54 @@ const SIGNS = {
   ordm: 'º', '#186': 'º', '#xba': 'º', '#730': '˚', '#x2da': '˚', nbsp: '\u00A0', '#160': '\u00A0', '#xa0': '\u00A0',
 };
 
+// Spec 0049 SL1: a search for the end of a tag, a comment or an element runs once to the end of the file
+// when there is none, not once from every opening.
+const blank = (s) => s.replace(/[^\n]/g, ' ');
+const upTo = (source, mark) => source.slice(0, source.lastIndexOf(mark) + mark.length);
+
+function pairs(source, opening, closer) {
+  const lower = source.toLowerCase();
+  const found = [];
+  const missing = new Set();
+  opening.lastIndex = 0;
+  for (let m; (m = opening.exec(source));) {
+    const end = closer(m);
+    if (missing.has(end)) continue;
+    const at = lower.indexOf(end, m.index + m[0].length);
+    if (at < 0) { missing.add(end); continue; }
+    found.push({ open: m, from: m.index, inner: m.index + m[0].length, close: at, to: at + end.length });
+    opening.lastIndex = at + end.length;
+  }
+  return found;
+}
+
+function blankPairs(source, found) {
+  let out = '';
+  let from = 0;
+  for (const p of found) { out += source.slice(from, p.from) + blank(source.slice(p.from, p.to)); from = p.to; }
+  return out + source.slice(from);
+}
+const blankCode = (source) => blankPairs(source, pairs(source, /<(script|style|code|pre|kbd|samp|tt|textarea)\b/gi, (m) => `</${m[1].toLowerCase()}>`));
+const blankComments = (source) => blankPairs(source, pairs(source, /<!--/g, () => '-->'));
+
+// The <style> elements of a page or component: their attributes, CSS and where the CSS starts.
+const styleBlocks = (source) => pairs(upTo(source, '>'), /<style\b([^>]*)>/gi, () => '</style>')
+  .map((p) => ({ attrs: p.open[1], css: source.slice(p.inner, p.close), at: p.inner }));
+
 function lintHtml(source, file, opts, out) {
   const lineAt = lineIndex(source);
-  for (const m of source.matchAll(/<style[^>]*>([\s\S]*?)<\/style>/gi)) {
-    lintCss(parseCss(m[1], lineAt(m.index + m[0].indexOf('>') + 1) - 1), file, opts, out);
-  }
+  for (const b of styleBlocks(source)) lintCss(parseCss(b.css, lineAt(b.at) - 1), file, opts, out);
+  const tags = [...upTo(source, '>').matchAll(/<([a-z][\w-]*)(?![\w-])[^>]*>/gi)];
+  const named = (name) => tags.filter((m) => m[1].toLowerCase() === name);
   // Spec 0025 R15: the linter reads what is in the file; the stylesheets it links are named, not followed.
-  const links = [...source.matchAll(/<link\b[^>]*>/gi)]
+  const links = named('link')
     .filter((m) => /\srel\s*=\s*["']?[^"'>]*stylesheet/i.test(m[0]))
     .map((m) => /\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(m[0]))
     .map((h) => h && (h[1] ?? h[2] ?? h[3]))
     .filter(Boolean);
   if (links.length) opts.skipped.push(`stylesheets linked from ${path.basename(file)} (${links.join(', ')}): lint them directly, or run page-audit.js --lite, which follows local ones`);
   // Spec 0046 AX1: the attributes come in any order, quoted or not; the last viewport meta is in force.
-  const meta = [...source.matchAll(/<meta\b[^>]*>/gi)].filter((m) => /\sname\s*=\s*["']?viewport\b/i.test(m[0])).pop();
+  const meta = named('meta').filter((m) => /\sname\s*=\s*["']?viewport\b/i.test(m[0])).pop();
   if (meta) {
     const c = /\scontent\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(meta[0]);
     const content = (c && (c[1] ?? c[2] ?? c[3])) || '';
@@ -385,22 +515,23 @@ function lintHtml(source, file, opts, out) {
   }
   // Spec 0022 L1, L2: a document needs a lang, and a lang must be a language tag. lang on script,
   // style and template names a source language (ts, scss, pug), not a human one.
-  const htmlTag = /<html\b[^>]*>/i.exec(source);
+  const [htmlTag] = named('html');
   if (htmlTag && !/\slang\s*=\s*["']?[^"'\s>]/i.test(htmlTag[0])) {
     out.push({ rule: 'MT-LANG', severity: 'HIGH', file, line: lineAt(htmlTag.index), measured: '<html> has no lang: no hyphenation dictionary, quotes, locl forms or screen-reader voice', fix: '<html lang="en"> (the language of the page), and lang on every passage in another language' });
   }
-  for (const m of source.matchAll(/<([a-z][\w-]*)\b[^>]*?\slang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi)) {
-    const value = (m[2] ?? m[3] ?? m[4]).trim();
+  for (const m of tags) {
+    const lang = /\slang\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(m[0]);
+    if (!lang) continue;
+    const value = (lang[1] ?? lang[2] ?? lang[3]).trim();
     // An empty lang means "unknown language", valid on any element but <html>, which L1 reports.
     if (/^(script|style|template)$/i.test(m[1]) || !value || isLanguageTag(value)) continue;
     out.push({ rule: 'MT-LANG', severity: /^html$/i.test(m[1]) ? 'HIGH' : 'MEDIUM', file, line: lineAt(m.index), measured: `lang="${value}" on <${m[1].toLowerCase()}> is not a language tag`, fix: languageTagFix(value) });
   }
-  const blank = (s) => s.replace(/[^\n]/g, ' ');
-  const text = source
-    .replace(/<(script|style|code|pre|kbd|samp|tt|textarea)\b[\s\S]*?<\/\1>/gi, blank)
-    .replace(/<!--[\s\S]*?-->/g, blank)
+  const words = blankComments(blankCode(source));
+  const closed = upTo(words, '>');
+  const text = (closed
     // Spec 0041 I3: a block's tag leaves a paragraph separator, so each block is read on its own.
-    .replace(/<[^>]*>/g, (tag) => (BLOCK_TAG.test(tag) ? BLOCK_END + blank(tag.slice(1)) : blank(tag)))
+    .replace(/<[^>]*>/g, (tag) => (BLOCK_TAG.test(tag) ? BLOCK_END + blank(tag.slice(1)) : blank(tag))) + words.slice(closed.length))
     // Spec 0030 X4: character references for straight quotes are straight quotes to the reader.
     .replace(/&(quot|#34|#x22|apos|#39|#x27);/gi, (m, n) => (/quot|34|22/i.test(n) ? '"' : "'"))
     // Spec 0044: so are the signs its two checks read.
@@ -443,11 +574,25 @@ const BACKWARDS = /(?<![\p{L}\d‘’])‘(?:\d\ds?(?![\p{L}\d])|(?:tis|twas|til
 // (artists’) looks the same as a closing quote, so it counts as one: a missed slip, not a false one.
 const quotationAt = (text, m) => !m[0].endsWith('’') && /’(?![\p{L}\d])/u.test(text.slice(m.index + m[0].length).split(BLOCK_END)[0]);
 const ENDS_QUOTE = /^"[ \t]*(?:[.,;:!?)\]](?!\S*")|\u2029|$)/;
+// Spec 0048 LA6: one hyphen with a space on each side, between words of a sentence. A list bullet has no
+// word before it on its line, a title (Name - Site) goes on with a capital or ends without a full stop, and
+// a subtraction has single letters, figures or one word on a side.
+const SPACED_HYPHEN = /(?<=[\p{L}\d.,;:!?)\]"'’”])[ \u00A0]-(?:[ \u00A0]|\r?\n)[ \t]*(?=["'‘“(]?\p{Ll})/gu;
+function dashAt(text, m) {
+  const end = m.index + m[0].length;
+  const before = text.slice(Math.max(0, m.index - 200), m.index).split(BLOCK_END).pop();
+  const after = text.slice(end, end + 400).split(BLOCK_END)[0];
+  const stop = /[.!?…](?=["'’”)\]]*(?:\s|$))/.exec(after);
+  const words = (s) => (s.match(/\p{L}[\p{L}'’-]+/gu) || []).length;
+  return Boolean(stop) && !/[=<>{}$|\\]/.test(before.slice(-40) + after.slice(0, 40))
+    && words(before.split(/[.!?]\s/).pop()) >= 2 && words(after.slice(0, stop.index)) >= 2;
+}
 const TEXT_CHECKS = [
-  ['MT-PUNCT', /\b\d+'\s?\d+(?:\.\d+)?"|\d+°\s?\d+'(?:\s?\d+(?:\.\d+)?")?|(?<![\d'])\b\d+'(?=[\s,.;:)]|$)/g, PRIMES, PRIMES_FIX],
+  ['MT-PUNCT', /\b\d+'\s?\d+(?:\.\d+)?"|(?<!\d)\d+°\s?\d+'(?:\s?\d+(?:\.\d+)?")?|(?<![\d'])\b\d+'(?=[\s,.;:)]|$)/g, PRIMES, PRIMES_FIX],
   ['MT-PUNCT', INCHES, PRIMES, PRIMES_FIX],
   ['MT-MINUS', /(^|[\s( ])-\d/g, 'hyphen-minus before a number', 'U+2212 minus (&minus;)'],
-  ['MT-RANGE', /\b\d{1,4}-\d{1,4}\b(?!-)/g, 'hyphen in a number range', 'en dash, U+2013 (&ndash;)'],
+  // Spec 0048 LA5: a decimal is one number, and figures after a hyphen or an underscore are part of a name.
+  ['MT-RANGE', /(?<![-\w.])\d{1,4}(?:[.,]\d+)*-\d{1,4}(?:[.,]\d+)*(?![-\w])/g, 'hyphen in a number range', 'en dash, U+2013 (&ndash;)'],
   // A pair of straight double quotes, or a straight single quote inside a word (it's), after one
   // (readers', a closing quote) or before one (an opening quote).
   ['MT-QUOTES', /"[^"\n\u2029]{1,200}"|\p{L}'(?=\p{L})|\p{L}'(?=[\s.,;:!?)\]]|$)|(?<=^|[\s(\[])'(?=\p{L})/gu, 'straight quotes', 'typographic quotes and apostrophes for the language'],
@@ -455,6 +600,7 @@ const TEXT_CHECKS = [
   ['MT-QUOTES', BACKWARDS, 'opening quote for an apostrophe', 'apostrophe ’ (U+2019), the closing single quote'],
   // Two hyphens between words, spaced or closed up; a flag (--verbose) starts a word instead.
   ['MT-PUNCT', /(?<=\s)--(?=\s)|(?<=\p{L})--(?=\p{L})/gu, 'two hyphens for a dash', 'em dash — (U+2014) closed up, or a spaced en dash – (U+2013)'],
+  ['MT-PUNCT', SPACED_HYPHEN, 'a spaced hyphen for a dash', 'spaced en dash – (U+2013), or an em dash — (U+2014) closed up'],
   ['MT-PUNCT', /(?<!\.)\.\.\.(?!\.)/g, 'three full stops for an ellipsis', 'ellipsis … (U+2026)'],
   // x between two numbers; 0x1F is a hex number, not a product.
   ['MT-PUNCT', /(?<![\w.,])\d+(?:[.,]\d+)?\s?[xX]\s?\d+(?:[.,]\d+)?(?![\w.])/g, 'x for a multiplication sign', 'multiplication sign × (U+00D7)'],
@@ -528,8 +674,10 @@ function textFindings(source) {
       if (re === BACKWARDS && quotationAt(text, m)) continue;
       if (rule === 'MT-RANGE' && /\d{4}-\d{2}-\d{2}/.test(text.slice(Math.max(0, m.index - 5), m.index + 12))) continue;
       // A leading zero (040-123) is a phone or code fragment, and a numbered standard (ISO 8601-1) is a name.
-      if (rule === 'MT-RANGE' && (/^0\d/.test(m[0]) || /\b[A-Z]{2,5}\s?$/.test(text.slice(Math.max(0, m.index - 8), m.index)))) continue;
-      if (what.startsWith('x for') && /^0[xX]/.test(m[0])) continue;
+      if (rule === 'MT-RANGE' && (/^0\d|-0\d|^\d+\.\d+-(?:19|20)\d\d$/.test(m[0]) || /\b(?:[A-Z]{2,5}|iso|iec|ieee)\s?$/.test(text.slice(Math.max(0, m.index - 8), m.index)))) continue;
+      // 0x1F is a hex number, 680x0 and 80x86 are families of processors.
+      if (what.startsWith('x for') && /^0[xX]|[xX]0$|^80[xX]8[67]$/.test(m[0])) continue;
+      if (re === SPACED_HYPHEN && !dashAt(text, m)) continue;
       const index = m.index + (rule === 'MT-MINUS' ? m[1].length : 0); // the prefix may be the newline before the sign
       // A single quote is reported once, with the word around it, so "it's" reads as it's and not t's
       // and 'yes' is one finding, not two. A dash or an ellipsis shows the words around it.
@@ -543,7 +691,7 @@ function textFindings(source) {
         if (words.has(s0)) continue;
         words.add(s0);
         shown = text.slice(s0, e0).replace(/^[(\[]+|[.,;:!?)\]]+$/g, '');
-      } else if (/^(two hyphens|three full stops)/.test(what)) {
+      } else if (/^(two hyphens|a spaced hyphen|three full stops)/.test(what)) {
         const end = m.index + m[0].length;
         const before = text.slice(Math.max(0, m.index - 60), m.index);
         const after = text.slice(end, end + 60);
@@ -603,13 +751,13 @@ function stripLineComments(text, { slashSlash = true } = {}) {
 // .vue, .svelte and .astro: style blocks and classes only; template text is code, not prose.
 function lintComponent(source, file, opts, out) {
   const lineAt = lineIndex(source);
-  for (const m of source.matchAll(/<style([^>]*)>([\s\S]*?)<\/style>/gi)) {
-    if (/lang=["']?(sass|stylus|styl)\b/i.test(m[1])) {
-      opts.skipped?.push(`${path.basename(file)}: <style${m[1]}> is indented syntax this linter does not read`);
+  for (const b of styleBlocks(source)) {
+    if (/lang=["']?(sass|stylus|styl)\b/i.test(b.attrs)) {
+      opts.skipped?.push(`${path.basename(file)}: <style${b.attrs}> is indented syntax this linter does not read`);
       continue;
     }
-    const css = /lang=["']?(scss|less)/i.test(m[1]) ? stripLineComments(m[2]) : m[2];
-    lintCss(parseCss(css, lineAt(m.index + m[0].indexOf('>') + 1) - 1), file, opts, out);
+    const css = /lang=["']?(scss|less)/i.test(b.attrs) ? stripLineComments(b.css) : b.css;
+    lintCss(parseCss(css, lineAt(b.at) - 1), file, opts, out);
   }
   lintTailwind(source, file, opts, out);
 }
@@ -645,7 +793,12 @@ function lineIndex(source) {
 }
 
 // The index of the bracket that closes the one at `open`, skipping strings and template literals.
+// Spec 0049 SL2: brackets that never close cost a scan to the end of the file each. After UNCLOSED_LIMIT
+// characters of such scans in one file the rest are not looked for, and Not verified says so.
+const UNCLOSED_LIMIT = 2e7;
+let unclosed = 0;
 function closing(source, open) {
+  if (unclosed > UNCLOSED_LIMIT) return -1;
   const pair = { '{': '}', '(': ')', '[': ']' };
   const stack = [pair[source[open]]];
   for (let i = open + 1; i < source.length; i++) {
@@ -660,6 +813,7 @@ function closing(source, open) {
       if (!stack.length) return i;
     }
   }
+  unclosed += source.length - open;
   return -1;
 }
 
@@ -698,7 +852,7 @@ function lintTailwind(source, file, opts, out) {
   const handled = [];
   const lists = [];
   // 1. Literal attributes: class="...", className="...", className={"..."}, className={`...`} without ${}.
-  const ATTR = /<([a-zA-Z][\w.-]*)\b[^<]*?(?<![:\w-])class(?:Name)?\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*(?:"([^"]*)"|'([^']*)'|`([^`$]*)`)\s*\})/g;
+  const ATTR = /<([a-zA-Z][\w.-]*)(?![\w.-])[^<]*?(?<![:\w-])class(?:Name)?\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*(?:"([^"]*)"|'([^']*)'|`([^`$]*)`)\s*\})/g;
   for (const m of source.matchAll(ATTR)) {
     lists.push({ tag: m[1].toLowerCase(), raw: (m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? '').split(/\s+/).filter(Boolean), at: m.index + m[0].search(/class(Name)?\s*=/) });
   }
@@ -917,6 +1071,12 @@ function collect(target, files, seen = new Set(), skipped = null, named = true) 
 }
 
 function lintFile(file, src, opts, out) {
+  unclosed = 0;
+  readFile(file, src, opts, out);
+  if (unclosed > UNCLOSED_LIMIT) opts.skipped?.push(`${path.basename(file)}: too many brackets that never close, so some class expressions and styled templates were not read`);
+}
+
+function readFile(file, src, opts, out) {
   if (/\.sass$/i.test(file)) opts.skipped?.push(`${path.basename(file)}: indented Sass syntax is not read`);
   else if (/\.html?$/i.test(file)) {
     lintHtml(src, file, opts, out);
@@ -934,7 +1094,9 @@ function changedLines(file, ref) {
   } catch {
     return null;
   }
-  const diff = execFileSync('git', ['diff', '-U0', ref, '--', file], { encoding: 'utf8' });
+  // Spec 0049 SD1: colour or an outside diff tool set in the reader's git settings would leave no line to read,
+  // and every finding would be dropped as unchanged.
+  const diff = execFileSync('git', ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-U0', ref, '--', file], { encoding: 'utf8' });
   const lines = new Set();
   for (const m of diff.matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm)) {
     const count = m[2] === undefined ? 1 : Number(m[2]);
@@ -945,13 +1107,17 @@ function changedLines(file, ref) {
 
 function lint(targets, options = {}) {
   const opts = { ...options, skipped: [] };
+  // Spec 0049 SD2: a ref that starts with a hyphen would reach git as an option.
+  if (opts.diff && String(opts.diff).startsWith('-')) throw new Error('--diff needs a git ref, for example --diff origin/main');
   const files = [];
   const seen = new Set();
   for (const t of targets) collect(t, files, seen, opts.skipped);
   let findings = [];
   const sources = new Map(files.map((file) => [file, fs.readFileSync(file, 'utf8')]));
   opts.vars = new Map();
-  for (const src of sources.values()) collectVars(src, opts.vars);
+  opts.uses = { text: new Set(), other: new Set(), links: [] };
+  for (const src of sources.values()) collectVars(src, opts.vars, opts.uses);
+  settleUses(opts.uses);
   for (const file of files) {
     const src = sources.get(file);
     const out = [];
@@ -1023,7 +1189,7 @@ if (require.main === module) {
     else if (args[i] === '--rtl') opts.rtl = true;
     else if (args[i] === '--diff') {
       opts.diff = args[++i];
-      if (!opts.diff || opts.diff.startsWith('--')) {
+      if (!opts.diff || opts.diff.startsWith('-')) {
         console.error('--diff needs a git ref, for example --diff origin/main');
         process.exit(2);
       }

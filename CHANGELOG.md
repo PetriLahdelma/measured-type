@@ -26,6 +26,10 @@ each change has a spec in [`specs/`](specs/).
 - `MT-QUOTES` reports an opening quote where an apostrophe belongs, as in
   `‘90s` and `‘til`. `MT-PUNCT` reports `º` or `˚` typed for the degree sign
   (spec 0044).
+- `MT-PUNCT` reports a hyphen with a space on each side used as a dash, as in
+  “It was late - very late - when he came” (spec 0048).
+- The linter reads the size and line height in the `font` shorthand (spec
+  0048). A stylesheet that passed before can have new findings.
 - `npm run prose` finds straight quotes and American spellings in the live
   documents of this repository (spec 0044).
 - The rendered audit reports a page that blocks zoom (`MT-VIEWPORT-ZOOM`). Only
@@ -84,6 +88,16 @@ each change has a spec in [`specs/`](specs/).
   0044). `type-scale.js --help` printed a scale and `measure-line.js --help`
   looked for a file of that name.
 - The plain-words report has curly apostrophes in its own sentences (spec 0044).
+- The linter no longer blocks a file for a box length in `vw` whose name holds
+  a typographic word, such as `--hero-height` (spec 0048). It no longer takes
+  `.copyright` for reading text, `ISO-8859-1` for a range, `680x0` for a
+  product or the line height of a note marker for a fault, and lets an icon
+  font hide its text while it loads.
+- `lint-css.js --diff` works when git is set to colour its output always or to
+  use an outside diff tool. Both dropped every finding, so the verdict was
+  Approve (spec 0049). A ref that starts with a hyphen is refused.
+- A file made to slow the linter down is read in well under two seconds instead
+  of up to a minute (spec 0049).
 
 ## 1.11.0 (26 December 2026)
 
