@@ -7,6 +7,7 @@ settles it.
 | You are deciding | Read |
 |---|---|
 | What to change on a page that already works | [Fine-tuning a page that already works](../skills/measured-typography/references/fine-tune.md), then [`before-after.js`](../skills/measured-typography/scripts/before-after.js) for the picture and the words |
+| Where type belongs in a design system | [Tuning a design system](../skills/measured-typography/references/design-system.md) |
 | How wide a column of text should be | [Choose a comfortable measure](../skills/measured-typography/references/rules.md#212-choose-a-comfortable-measure), then [`measure-line.js`](../skills/measured-typography/scripts/measure-line.js) |
 | Leading for a line length | [Choose a basic leading](../skills/measured-typography/references/rules.md#221-choose-a-basic-leading-that-suits-the-typeface-text-and-measure) (the house band), then [`measure-line.js`](../skills/measured-typography/scripts/measure-line.js), which prints it |
 | Leading and the space between blocks | [Vertical space in measured intervals](../skills/measured-typography/references/rules.md#222-add-and-delete-vertical-space-in-measured-intervals) |
@@ -17,6 +18,9 @@ settles it.
 | Data tables, labels, badges and status text | [Dense product UI](../skills/measured-typography/references/product-ui.md) |
 | Which two typefaces to pair | [Families](../skills/measured-typography/references/taste.md#families), then `font-features.py text.woff2 heading.woff2 --metrics` for their proportions |
 | Inline code, icons beside labels, heading order, kerning, thin weights | [Screen and interface type](../skills/measured-typography/references/screen-and-ui.md) |
+| Form fields: placeholders, size and typeface | [Form fields](../skills/measured-typography/references/screen-and-ui.md#form-fields) |
+| Words on top of a picture | [Text over pictures](../skills/measured-typography/references/screen-and-ui.md#text-over-pictures), then `page-audit.js`, which measures each word |
+| Footnote markers and raised figures | Notes, at the end of [Beyond the site](../skills/measured-typography/references/rules.md#beyond-the-site) |
 | Where hard spaces go | [Link short numerical expressions](../skills/measured-typography/references/rules.md#246-link-short-numerical-expressions-with-hard-spaces) |
 | Making a layout work right to left | [Physical to logical map](../skills/measured-typography/references/logical-and-language.md#physical-to-logical-map) and [Mirroring](../skills/measured-typography/references/logical-and-language.md#mirroring) |
 | Quotes, decimals, units and dates for a locale | [Locale conventions](../skills/measured-typography/references/logical-and-language.md#locale-conventions-the-pattern), worked for English, Finnish and Swedish |

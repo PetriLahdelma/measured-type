@@ -6,6 +6,18 @@ each change has a spec in [`specs/`](specs/).
 
 ## Unreleased
 
+### Added
+
+- `SKILL.md` has a workflow for tuning a design system (spec 0040).
+  `references/design-system.md` covers finding the file that decides the type,
+  which layer each decision belongs in and comparing the pages that inherit a
+  change.
+
+### Changed
+
+- To stay inside its word limit, `SKILL.md` no longer describes the two fluid
+  forms that `type-scale.js --fit` prints. `rules.md` §3.1.1 still does.
+
 ### Fixed
 
 - `MT-PUNCT` reports inches on their own, such as `27"`, in the source lint and

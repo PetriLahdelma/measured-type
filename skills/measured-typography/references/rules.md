@@ -17,7 +17,8 @@ never reached are under "Beyond the site".
   2.4.6 hard spaces, 2.4.8 widows and orphans
 - 3.1 Size: 3.1.1 scale
 - 3.2 Figures and capitals: 3.2.1 figures, 3.2.2 small caps, checking fonts
-- Beyond the site: punctuation glyphs, ligatures, runts, initials and drop caps
+- Beyond the site: punctuation glyphs, ligatures, runts, initials and drop
+  caps, notes
 
 ---
 
@@ -752,3 +753,24 @@ of the first line in small caps if you want the classic opening.
 **Hanging punctuation.** `hanging-punctuation: first last` (Safari only) hangs
 opening quotes into the margin. Elsewhere, a pull quote can hang its opening
 mark with a negative `text-indent` equal to the quote's width.
+
+**Notes.** A raised figure must not disturb the lines. Browsers give `sup` a
+line height of its own and lift it, which opened one line from 24px to 27.4px
+at 16px on 1.5 (measured in Chromium; `MT-NOTE-LEADING` reports it). Take the
+line height away, or use the font's own raised figures, which stay inside the
+line:
+
+```css
+sup, sub { font-size: 0.7em; line-height: 0; }
+.note-ref { font-variant-position: super; font-size: inherit; vertical-align: baseline; }
+```
+
+[`font-variant-position`](https://developer.mozilla.org/en-US/docs/Web/CSS/font-variant-position)
+is worth it only where the font has the figures (`sups` in
+`font-features.py`); otherwise the browser draws smaller ones itself. In the
+note itself the number is full size, not raised
+([Butterick](https://typographyforlawyers.com/footnotes.html)), and may hang in
+the margin. Set notes a step smaller than the text but not under 12px (house
+floor), with the text's leading and a measure of their own. Put the marker
+after the punctuation in English, link it both ways and give the link an
+accessible name such as "Note 3".

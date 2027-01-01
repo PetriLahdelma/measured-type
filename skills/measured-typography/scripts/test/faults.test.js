@@ -84,12 +84,12 @@ test('U5 the ground is what is painted under the text, also by an element that i
   assert.ok(pair.ratio > 3 && pair.ratio < 4.5, ph.measured);
 });
 
-test('U7 a covering ::before or ::after layer is part of the ground: a gradient is not verified, a solid layer is measured', async () => {
+test('U7 a covering ::before or ::after layer is part of the ground: a gradient is measured as drawn (spec 0042 PC1), a solid layer as a colour', async () => {
   const r = await run('u7-pseudo.html');
   const hits = find(r, 'MT-CONTRAST');
-  assert.ok(!hits.some((f) => /placeholder/.test(f.location)), `the placeholder on a gradient layer is reported with a ratio: ${JSON.stringify(hits)}`);
+  assert.ok(!hits.some((f) => /placeholder/.test(f.location)), `the placeholder passes on the gradient layer as drawn: ${JSON.stringify(hits)}`);
   assert.ok(!hits.some((f) => /onband/.test(f.location)), `white on the dark ::before layer is reported: ${JSON.stringify(hits)}`);
-  assert.ok(r.notVerified.some((n) => /background images/.test(n)), JSON.stringify(r.notVerified));
+  assert.ok(!r.notVerified.some((n) => /background images/.test(n)), JSON.stringify(r.notVerified));
 });
 
 test('U8 the paint-stack probe stylesheet goes in once per contrast pass, not once per text element', async () => {
