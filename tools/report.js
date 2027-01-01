@@ -54,13 +54,13 @@ ${MARK}
 <style>
 :root { color-scheme: light; }
 body { margin: 0; padding: 3rem 1.25rem 5rem; color: #20211f; background: #fbfaf7; font: 1.0625rem/1.55 Charter, "Bitstream Charter", Georgia, "DejaVu Serif", serif; }
-main { max-inline-size: 36rem; margin-inline: auto; }
+main { overflow-wrap: anywhere; max-inline-size: 32rem; margin-inline: auto; }
 h1, h2, h3, p, ul, figure { margin: 0; }
-h1 { font-size: 2rem; line-height: 1.15; font-weight: 600; text-wrap: balance; overflow-wrap: anywhere; }
+h1 { font-size: 2rem; line-height: 1.15; font-weight: 600; text-wrap: balance; }
 h1 + p { margin-block-start: 0.75rem; }
 h2 { margin-block: 3.5rem 0.5rem; font-size: 1.5rem; line-height: 1.2; font-weight: 600; }
 h3 { margin-block: 2.25rem 0.375rem; font-size: 1.1875rem; line-height: 1.3; font-weight: 600; text-wrap: balance; }
-p { text-wrap: pretty; overflow-wrap: anywhere; }
+p { text-wrap: pretty; }
 ul { margin-block-start: 0.75rem; padding-inline-start: 1.25rem; }
 li + li { margin-block-start: 0.75rem; }
 code { font: 0.875em/1.4 ui-monospace, Menlo, "DejaVu Sans Mono", monospace; }

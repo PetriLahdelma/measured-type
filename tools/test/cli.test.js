@@ -37,8 +37,14 @@ test('CL1 the command writes a readable report, prints a summary and exits 0', (
   assert.equal(run('page.html').status, 0, 'a report replaces an earlier report');
 });
 
-test('CL1 the report passes the skill\'s own audit with nothing above LOW', async () => {
-  run('page.html', '--out', 'own.html');
+test('CL1 the report passes the skill\'s own audit with nothing above LOW, with a long address in it', async () => {
+  // A stylesheet the page cannot read is named in full under "Not checked".
+  const folder = path.join(tmp, 'afolderwithalongname'.repeat(4));
+  fs.mkdirSync(folder);
+  fs.writeFileSync(path.join(folder, 'style.css'), 'body { color: #222 }');
+  fs.writeFileSync(path.join(folder, 'page.html'), fs.readFileSync(PAGE, 'utf8').replace('<style>', '<link rel="stylesheet" href="style.css"><style>'));
+  run(path.join(folder, 'page.html'), '--out', 'own.html');
+  assert.match(fs.readFileSync(path.join(tmp, 'own.html'), 'utf8'), /afolderwithalongname[^<]*style\.css/);
   const r = spawnSync(process.execPath, [path.join(SKILL, 'scripts', 'page-audit.js'), 'own.html', '--json'], { cwd: tmp, env, encoding: 'utf8', maxBuffer: 1e8 });
   const above = JSON.parse(r.stdout).findings.filter((f) => f.severity !== 'LOW' && f.rule !== 'MT-FONT-FALLBACK');
   assert.deepEqual(above, []);
