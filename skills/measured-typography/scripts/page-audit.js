@@ -102,11 +102,16 @@ function pageHelpers() {
       for (const m of s.textIndent.matchAll(/([+-]?)\s*(\d*\.?\d+)(px|%)/g)) indent += (m[1] === '-' ? -1 : 1) * (m[3] === '%' ? (m[2] / 100) * width : Number(m[2]));
       if (indent > -999 && (!/hidden|clip/.test(s.overflowX) || Math.abs(indent) < width - 1)) return false;
       // The indent moves the first line only: a second one is in the box, where it can be read.
-      const texts = [...el.childNodes].filter((n) => n.nodeType === 3 && n.data.trim());
-      if (!texts.length) { // all of it is in a span or a link
-        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-        while (walk.nextNode()) if (walk.currentNode.data.trim()) texts.push(walk.currentNode);
-      }
+      // All the words in its lines, those in a span or a link too; or, without any, the words of the blocks in it.
+      const all = [];
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) if (walk.currentNode.data.trim()) all.push(walk.currentNode);
+      const inLine = all.filter((n) => {
+        let p = n.parentElement;
+        while (p !== el && getComputedStyle(p).display === 'inline') p = p.parentElement;
+        return p === el;
+      });
+      const texts = inLine.length ? inLine : all;
       const words = texts.flatMap((n) => {
         const range = document.createRange();
         range.selectNodeContents(n);

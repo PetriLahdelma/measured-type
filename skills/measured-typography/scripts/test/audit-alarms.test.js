@@ -147,9 +147,11 @@ test('PA1 a second line that an indent leaves in its box is read', async () => {
     const r = await report(`<p style="width:120px;overflow:hidden;text-indent:-120px;color:#ccc">${text}</p>`);
     assert.equal(of(r, 'MT-CONTRAST').length, 1, JSON.stringify(r.findings));
   }
-  // The paragraph itself, which has no words but those in the span, is measured too.
-  const wide = await report(`<p style="width:1000px;overflow:hidden;text-indent:-1000px"><span>${LONG.repeat(4)}</span></p>`);
-  assert.equal(of(wide, 'MT-MEASURE-LONG').length, 1, JSON.stringify(wide.findings));
+  // The paragraph is measured too, when all its words or all but the hidden first line are in a span.
+  for (const text of [`<span>${LONG.repeat(4)}</span>`, `Hidden words <span>${LONG.repeat(4)}</span>`]) {
+    const wide = await report(`<p style="width:1000px;overflow:hidden;text-indent:-1000px">${text}</p>`);
+    assert.equal(of(wide, 'MT-MEASURE-LONG').length, 1, JSON.stringify(wide.findings));
+  }
 });
 
 test('PA6 an installed system typeface that lacks the letters is still a finding', async () => {
