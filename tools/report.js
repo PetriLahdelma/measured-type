@@ -16,7 +16,24 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 // What the audit measured or suggests, for a reader: no script names, one way to write a colour and
 // a swatch beside it. It works on escaped text, so nothing from the page reaches the style attribute.
 const hex = (_, ...rgb) => `#${rgb.slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}`;
-const say = (s) => esc(String(s).replace(/ \((?:node )?scripts\/[^)]*\)/g, ''))
+// Spec 0045 VP2: an address goes without its query and a file without its folders, and no script is named.
+const place = (address) => {
+  try {
+    const u = new URL(address);
+    if (u.protocol !== 'file:') return `${u.host}${u.pathname.replace(/\/$/, '')}`;
+    const file = u.pathname.split('/').pop();
+    try { return decodeURIComponent(file); } catch { return file; }
+  } catch { return address; }
+};
+const SCRIPT = '[\\w./-]+\\.(?:js|py)\\b';
+const say = (s) => esc(String(s)
+  .replace(new RegExp(` \\([^()]*${SCRIPT}[^()]*\\)`, 'g'), '')
+  .replace(/ in em: measure-line\.js --solve 66 finds it in the browser/, ' in em, about 66 characters a line')
+  .replace(/ fallback: scripts\/fallback-metrics\.py prints its @font-face/, ' fallback @font-face')
+  .replace(/^count it: node .*/, 'count the characters in a full line: 66 is a good number')
+  .replace(/ and run type-scale\.js --fit MIN:MAX for/, ' and use')
+  .replace(new RegExp(` with ${SCRIPT}`, 'g'), '')
+  .replace(/\b(?:file|https?):\/\/[^\s),;"'<>]+/g, place))
   .replace(/\brgb\((\d{1,3}), (\d{1,3}), (\d{1,3})\)/g, hex)
   .replace(/(?<![&\w])#[0-9a-f]{6}\b/gi, (c) => `<span class="colour"><i aria-hidden="true" style="background:${c}"></i>${c}</span>`);
 

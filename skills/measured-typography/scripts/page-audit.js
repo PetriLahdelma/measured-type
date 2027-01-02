@@ -42,7 +42,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { measureLines, leadingFloor } = require('./measure-line.js');
-const { toMarkdown, lint, verdictOf, textFindings, isLanguageTag, languageTagFix, blocksZoom, ICON_FONT } = require('./lint-css.js');
+const { toMarkdown, lint, verdictOf, textFindings, isLanguageTag, languageTagFix, blocksZoom, linkedSheets, ICON_FONT } = require('./lint-css.js');
 const { apcaLc } = require('./apca.js');
 const { nearestPassing } = require('./contrast-fix.js');
 
@@ -201,7 +201,17 @@ function pageHelpers() {
       const shown = [...mt.textElements().map((el) => ({ el })), ...mt.fieldText()];
       document.querySelectorAll('[data-mt-pic]').forEach((el) => el.removeAttribute('data-mt-pic'));
       const pictures = mt.pictureElements();
+      mt.drawings = new Map();
       mt.painters = null; // spec 0047 SP3: found again for each pass
+      // Spec 0051 FR7: the same element is found again in another load by its name and its turn among those
+      // named alike; a path can stand for many elements.
+      const turn = new Map();
+      const keys = new Map();
+      for (const e of document.querySelectorAll('*')) {
+        const name = `${e.tagName}.${e.getAttribute('class') || ''}`;
+        turn.set(name, (turn.get(name) || 0) + 1);
+        keys.set(e, `${name}#${turn.get(name)}`);
+      }
       const samples = shown.filter(({ el }) => !mt.inactive(el) && !mt.separator(el)).map(({ el, placeholder }, i) => {
         const cs = getComputedStyle(el, placeholder ? '::placeholder' : null);
         // Spec 0046 AX4: a label in a drawing takes its colour from fill, and its size from the drawing's scale.
@@ -241,12 +251,19 @@ function pageHelpers() {
             // Spec 0029 U7: a ::after or ::before layer that covers its element paints between the element's
             // background and its content; elementsFromPoint never returns it, so it is read here.
             let covered = false;
-            for (const layer of mt.pseudoLayers(s)) {
+            for (const layer of mt.pseudoLayers(s, el)) {
               if (layer.image) { image = true; host = s; covered = true; break; }
               grounds.push(layer.bg);
               if (/, 1\)$/.test(layer.bg)) { covered = true; break; }
             }
             if (covered) break;
+            // Spec 0051 FR13: an inset shadow as wide as half the box paints all of it, over its ground.
+            const inset = /^((?:rgba?|color|oklch|oklab|lab|lch)\([^)]*\)) 0px 0px [\d.]+px ([\d.]+)px inset$/.exec(st.boxShadow);
+            if (inset && parseFloat(inset[2]) >= Math.min(s.offsetWidth, s.offsetHeight) / 2) {
+              const shadow = mt.rgba(inset[1]);
+              if (shadow) grounds.push(shadow);
+              if (shadow && /, 1\)$/.test(shadow)) break;
+            }
             // Spec 0042 PC5: an img, video, canvas or drawing behind the text is a picture as well.
             if (st.backgroundImage !== 'none' || mt.picture(s, el) || (drawn && mt.shape(s))) { image = true; host = s; break; }
             const bg = mt.rgba(st.backgroundColor);
@@ -289,15 +306,16 @@ function pageHelpers() {
         if (drawn) fade *= parseFloat(cs.fillOpacity);
         const fg = filled ? null : mt.rgba(ink);
         const color = fg && fg.replace(/, ([\d.]+)\)$/, (m, a) => `, ${+(parseFloat(a) * fade).toFixed(3)})`);
-        return { i, filled, video, fadedPicture, path: mt.path(el) + (placeholder ? '::placeholder' : ''), color, rawColor: ink, drawn, faded: fade < 1 ? +fade.toFixed(2) : null, grounds, image, fadedGround, hidden: fade === 0, size: parseFloat(cs.fontSize) * (drawn ? mt.drawnScale(el) : 1), weight: parseInt(cs.fontWeight, 10) };
+        return { i, key: keys.get(el) + (placeholder ? '::placeholder' : ''), filled, video, fadedPicture, path: mt.path(el) + (placeholder ? '::placeholder' : ''), color, rawColor: ink, drawn, faded: fade < 1 ? +fade.toFixed(2) : null, grounds, image, fadedGround, hidden: fade === 0, size: parseFloat(cs.fontSize) * (drawn ? mt.drawnScale(el) : 1), weight: parseInt(cs.fontWeight, 10) };
       });
       probe.remove();
-      window.scrollTo(0, startY);
+      window.scrollTo({ top: startY, behavior: 'instant' });
       return samples;
     },
     // Spec 0046 AX5: a control that is switched off, and its label, need no contrast (WCAG 1.4.3).
     inactive(el) {
-      if (el.closest(':disabled, [aria-disabled="true"]')) return true;
+      // A disabled fieldset holds running text too, which is no control (spec 0051 FR9).
+      if (el.closest(':disabled:not(fieldset), fieldset:disabled > legend, [aria-disabled="true"]')) return true;
       const label = el.closest('label');
       return Boolean(label && label.control && label.control.matches(':disabled, [aria-disabled="true"]'));
     },
@@ -309,12 +327,34 @@ function pageHelpers() {
     },
     // Spec 0046 AX4: a painted shape of a drawing, such as the bar under its own label.
     shape(s) {
-      return Boolean(s.ownerSVGElement) && /^(rect|circle|ellipse|path|polygon|image|use)$/.test(s.tagName) && getComputedStyle(s).fill !== 'none';
+      if (!s.ownerSVGElement || !/^(rect|circle|ellipse|path|polygon|polyline|line|image|use)$/.test(s.tagName)) return false;
+      const cs = getComputedStyle(s);
+      return (cs.fill !== 'none' && s.tagName !== 'line') || (cs.stroke !== 'none' && parseFloat(cs.strokeWidth) > 0);
+    },
+    // The box of a shape with its stroke, which getBoundingClientRect leaves out (spec 0051 FR10).
+    inkBox(s) {
+      const r = s.getBoundingClientRect();
+      if (!s.ownerSVGElement) return r;
+      const cs = getComputedStyle(s);
+      const by = cs.stroke === 'none' ? 0 : (parseFloat(cs.strokeWidth) / 2) * window.__mt.drawnScale(s);
+      return { left: r.left - by, right: r.right + by, top: r.top - by, bottom: r.bottom + by };
     },
     shapesOf(el) {
       let root = el.ownerSVGElement;
       while (root && root.ownerSVGElement) root = root.ownerSVGElement;
-      return root ? [...root.querySelectorAll('rect, circle, ellipse, path, polygon, image, use')].filter((s) => window.__mt.shape(s)) : [];
+      if (!root) return [];
+      // The shapes of a drawing and their places in it are read once for a pass, not once for each label.
+      const mt = window.__mt;
+      const at = root.getBoundingClientRect();
+      if (!mt.drawings.has(root)) {
+        mt.drawings.set(root, [...root.querySelectorAll('*')].filter((s) => mt.shape(s)).map((s) => {
+          const r = mt.inkBox(s);
+          return [s, r.left - at.left, r.top - at.top, r.right - at.left, r.bottom - at.top];
+        }));
+      }
+      const box = el.getBoundingClientRect();
+      const [left, top, right, bottom] = [box.left - at.left, box.top - at.top, box.right - at.left, box.bottom - at.top];
+      return mt.drawings.get(root).filter(([, l, t, r, b]) => l < right && r > left && t < bottom && b > top).map(([s]) => s);
     },
     drawnScale(el) {
       const m = el.getScreenCTM && el.getScreenCTM();
@@ -379,17 +419,17 @@ function pageHelpers() {
       const mt = window.__mt;
       const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
       const box = el.getBoundingClientRect();
-      const near = pictures.filter((p) => p !== el && !p.contains(el) && !el.contains(p) && meet(p.getBoundingClientRect(), box));
+      const near = pictures.filter((p) => p !== el && !p.contains(el) && !el.contains(p) && meet(mt.inkBox(p), box));
       if (!near.length) return null;
       const count = mt.wordBoxes(el).length;
       for (const p of near) {
         for (let k = 0; k < count; k++) {
-          let [a, b] = [mt.wordBoxes(el)[k].rect, p.getBoundingClientRect()];
+          let [a, b] = [mt.wordBoxes(el)[k].rect, mt.inkBox(p)];
           if (!meet(a, b)) continue;
           const mid = () => (Math.max(a.top, b.top) + Math.min(a.bottom, b.bottom)) / 2;
           if (mid() < 0 || mid() > innerHeight) {
             window.scrollBy({ top: mid() - innerHeight / 2, behavior: 'instant' });
-            [a, b] = [mt.wordBoxes(el)[k].rect, p.getBoundingClientRect()];
+            [a, b] = [mt.wordBoxes(el)[k].rect, mt.inkBox(p)];
           }
           const stack = document.elementsFromPoint((Math.max(a.left, b.left) + Math.min(a.right, b.right)) / 2, mid());
           const at = stack.findIndex((s) => s === el || el.contains(s));
@@ -415,7 +455,7 @@ function pageHelpers() {
       const y = box.top + box.height / 2;
       if (y < 0 || y > innerHeight) {
         if (retried) return null;
-        window.scrollBy(0, y - innerHeight / 2);
+        window.scrollBy({ top: y - innerHeight / 2, behavior: 'instant' }); // spec 0051 FR2
         return window.__mt.stackUnder(el, true);
       }
       const x = box.left + Math.min(box.width / 2, 8);
@@ -431,6 +471,10 @@ function pageHelpers() {
         const under = below.findIndex((s) => s.contains(p));
         if (under > 0) below.splice(under, 0, p);
       }
+      // Spec 0051 FR13: nor a column, whose ground shows under its cells and over the table's.
+      const table = el.closest('td, th')?.closest('table');
+      const over = table ? below.indexOf(table) : -1;
+      if (over > 0) below.splice(over, 0, ...[...table.querySelectorAll('col, colgroup')].filter((c) => c.closest('table') === table && window.__mt.holds(c, x, y)).reverse());
       return below;
     },
     // Spec 0047 SP3: hit testing a long page takes over a millisecond for each text element. Where nothing
@@ -461,10 +505,14 @@ function pageHelpers() {
       const mt = window.__mt;
       const out = { reordered: false, fixed: [], sticky: [], bands: new Map() };
       const pinned = new Map();
+      const holders = new Set(); // elements that carry their fixed boxes along when the page scrolls (spec 0051 FR11)
       for (const el of document.body.querySelectorAll('*')) {
         const s = getComputedStyle(el);
         if (parseInt(s.zIndex, 10) < 0) out.reordered = true;
-        const pin = s.position === 'sticky' ? 'sticky' : pinned.get(el.parentElement) || (s.position === 'fixed' ? 'fixed' : null);
+        const held = holders.has(el.parentElement);
+        if (held || s.transform !== 'none' || s.translate !== 'none' || s.rotate !== 'none' || s.scale !== 'none' || s.perspective !== 'none' || s.filter !== 'none' || (s.backdropFilter || 'none') !== 'none'
+          || /transform|translate|rotate|scale|perspective|filter|contain/.test(s.willChange) || /paint|layout|strict|content/.test(s.contain) || s.contentVisibility === 'auto' || (s.containerType || 'normal') !== 'normal') holders.add(el);
+        const pin = s.position === 'sticky' ? 'sticky' : pinned.get(el.parentElement) || (s.position === 'fixed' ? (held ? 'sticky' : 'fixed') : null);
         if (pin) pinned.set(el, pin);
         const bg = s.backgroundColor;
         const paints = s.backgroundImage !== 'none' || (bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent')
@@ -484,14 +532,21 @@ function pageHelpers() {
     },
     // Spec 0029 U7: the ::after and ::before layers of an element that cover its box, as painted grounds
     // ({ bg } or { image: true }), topmost first.
-    pseudoLayers(el) {
+    // Spec 0051 FR13: with `text`, also a layer under the content (z-index below 0) that holds that element's words.
+    pseudoLayers(el, text) {
       const out = [];
       const w = el.offsetWidth;
       const h = el.offsetHeight;
       for (const which of ['::after', '::before']) {
         const ps = getComputedStyle(el, which);
         if (ps.content === 'none' || ps.content === 'normal' || !/absolute|fixed/.test(ps.position)) continue;
-        if (!(parseFloat(ps.width) >= w - 1 && parseFloat(ps.height) >= h - 1)) continue;
+        if (!(parseFloat(ps.width) >= w - 1 && parseFloat(ps.height) >= h - 1)) {
+          if (!text || !(parseInt(ps.zIndex, 10) < 0) || ps.position !== 'absolute' || ps.transform !== 'none' || getComputedStyle(el).position === 'static') continue;
+          const at = el.getBoundingClientRect();
+          const [left, top] = [at.left + el.clientLeft + parseFloat(ps.left), at.top + el.clientTop + parseFloat(ps.top)];
+          const words = window.__mt.wordBoxes(text);
+          if (!words.length || !words.every(({ rect: r }) => r.left >= left - 1 && r.right <= left + parseFloat(ps.width) + 1 && r.top >= top - 1 && r.bottom <= top + parseFloat(ps.height) + 1)) continue;
+        }
         if (ps.backgroundImage !== 'none') { out.push({ image: true }); continue; }
         const bg = window.__mt.rgba(ps.backgroundColor);
         if (bg && !/, 0\)$/.test(bg)) out.push({ bg });
@@ -1472,7 +1527,7 @@ async function pictureContrast(page, samples, notVerified) {
   }
   const left = [...on.keys()].filter((i) => !done.has(i)).length;
   if (left) notVerified.add(`contrast of ${left} more text element${left === 1 ? '' : 's'} over background images (the audit stops after ${PICTURE_WINDOWS} windows of them)`);
-  await page.evaluate((y) => { scrollTo(0, y); document.querySelectorAll('[data-mt-pic]').forEach((el) => el.removeAttribute('data-mt-pic')); }, startY);
+  await page.evaluate((y) => { scrollTo({ top: y, behavior: 'instant' }); document.querySelectorAll('[data-mt-pic]').forEach((el) => el.removeAttribute('data-mt-pic')); }, startY);
   return out;
 }
 
@@ -1579,11 +1634,7 @@ function liteAudit(target) {
   const file = /^file:/i.test(target) ? require('node:url').fileURLToPath(target) : path.resolve(target);
   const html = require('node:fs').readFileSync(file, 'utf8');
   const unread = [];
-  const sheets = [...html.matchAll(/<link\b[^>]*>/gi)]
-    .map((m) => m[0])
-    .filter((tag) => /rel=["']?stylesheet/i.test(tag))
-    .map((tag) => (/href=["']([^"']+)["']/i.exec(tag) || [])[1])
-    .filter(Boolean)
+  const sheets = linkedSheets(html)
     .map((href) => {
       if (/^([a-z]+:)?\/\//i.test(href) || href.startsWith('/')) { unread.push(href); return null; }
       const p = path.resolve(path.dirname(file), href.split(/[?#]/)[0]);
@@ -1593,7 +1644,7 @@ function liteAudit(target) {
     .filter(Boolean);
   const report = lint([file, ...sheets]);
   const skipped = unread.map((href) => `stylesheet ${href} (remote, root-relative or missing; lite mode reads local files only)`);
-  return { ...report, target: file, mode: 'lite', notVerified: [...RENDERED.map((r) => `${r} (lite mode, no browser)`), ...skipped, ...report.notVerified.filter((n) => !/page-audit/.test(n))] };
+  return { ...report, target: file, mode: 'lite', notVerified: [...RENDERED.map((r) => `${r} (lite mode, no browser)`), ...skipped, ...report.notVerified.filter((n) => !/^(rendered measure|stylesheets linked from)/.test(n))] };
 }
 
 // Scroll reveals (an IntersectionObserver that fades a section in) and running
@@ -1605,11 +1656,11 @@ async function revealAll(page) {
     const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
     const step = Math.max(200, innerHeight * 0.8);
     for (let y = 0, n = 0; y < document.documentElement.scrollHeight && n < 60; y += step, n++) {
-      scrollTo(0, y);
+      scrollTo({ top: y, behavior: 'instant' }); // spec 0051 FR2: a smooth scroll is still on its way at the next step
       await frame();
       await frame();
     }
-    scrollTo(0, 0);
+    scrollTo({ top: 0, behavior: 'instant' });
     await new Promise((r) => setTimeout(r, 50));
     for (const a of document.getAnimations()) {
       const t = a.effect && a.effect.getComputedTiming();
@@ -1735,8 +1786,14 @@ async function audit(target, opts = {}) {
       patience = Math.min(patience, 3000); // the other loads wait for the same file
       notVerified.add('files the page was still waiting for when the audit stopped waiting: the page was checked without them');
     }
-    const fonts = await page.evaluate((ms) => Promise.race([document.fonts.ready.then(() => true), new Promise((r) => setTimeout(r, ms, false))]), patience);
+    const fonts = await answered(page.evaluate((ms) => Promise.race([document.fonts.ready.then(() => true), new Promise((r) => setTimeout(r, ms, false))]), patience), patience + 15000);
     if (!fonts) notVerified.add('web fonts that were still loading when the audit stopped waiting: their text was checked in its fallback');
+  };
+  // Spec 0051 FR14: a script that never yields holds every question to the page back for good.
+  const answered = (work, ms) => {
+    let timer;
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`${url} runs a script that never lets go of the page: nothing was audited`)), ms); });
+    return Promise.race([work, late]).finally(() => clearTimeout(timer));
   };
   const load = async (width, extraCss, { height = 900, colorScheme, noFonts } = {}) => {
     const strict = firstPage;
@@ -1770,7 +1827,7 @@ async function audit(target, opts = {}) {
     for (let hops = 0; ; hops++) {
       try {
         await settle(page);
-        await revealAll(page);
+        await answered(revealAll(page), 120000);
         break;
       } catch (err) {
         if (hops === 3 || !MOVED.test(err.message)) throw err;
@@ -1800,7 +1857,8 @@ async function audit(target, opts = {}) {
         quiet = inflight > 0 ? 0 : quiet + 1;
       }
     }
-    if (opts.open || clicks.length) await revealAll(page);
+    await refuse(); // spec 0051 FR8: a click can lead to an error page too
+    if (opts.open || clicks.length) await answered(revealAll(page), 120000);
     if (extraCss) await page.addStyleTag({ content: extraCss });
     await page.evaluate(pageHelpers);
     await page.addScriptTag({ content: measureLines.toString() });
@@ -1914,7 +1972,7 @@ async function audit(target, opts = {}) {
     }
 
     const invisible = new Set();
-    const contrastFailures = (samples) => {
+    const contrastFailures = (samples, failing = new Set()) => {
     const pairs = new Map();
     for (const c of samples) {
       if (c.image) continue; // spec 0042 PC1: pictureContrast measures these from the page as drawn
@@ -1932,6 +1990,7 @@ async function audit(target, opts = {}) {
       const large = c.size >= 24 || (c.size >= 18.66 && c.weight >= 700);
       const need = large ? 3 : 4.5;
       if (ratio < need) {
+        failing.add(c.key);
         const key = `${c.path}|${c.color}|${c.bg}`;
         const text = over(fg, bg);
         if (!pairs.has(key)) pairs.set(key, { c, ratio, need, text: [text.r, text.g, text.b].map(Math.round), ground: [bg.r, bg.g, bg.b].map(Math.round) });
@@ -1952,7 +2011,9 @@ async function audit(target, opts = {}) {
       const written = c.faded ? `; written ${c.rawColor}, faded by opacity ${c.faded}` : c.rawColor.replace(/\s+/g, '') !== seen.replace(/\s+/g, '') ? `; written ${c.rawColor}` : '';
       return `${ratio.toFixed(2)}:1 (${seen} on ${c.bg}, needs ${need}:1${written})`;
     };
-    const lightFails = contrastFailures(desk.colors);
+    const lightKeys = new Set();
+    const lightFails = contrastFailures(desk.colors, lightKeys);
+    const unseen1280 = (samples) => samples.filter((c) => !lightKeys.has(c.key));
     for (const f of lightFails.values()) {
       const { c, ratio, need } = f;
       add('MT-CONTRAST', 'HIGH', `${c.path}`, contrastMeasured(f), contrastFix(f));
@@ -1969,17 +2030,15 @@ async function audit(target, opts = {}) {
     // The same page with prefers-color-scheme: dark; report only what fails there and not here.
     const darkPage = await open(1280, null, { colorScheme: 'dark' });
     const darkColors = await darkPage.evaluate(() => window.__mt.colorSamples());
-    const darkFails = contrastFailures(darkColors);
+    const darkFails = contrastFailures(unseen1280(darkColors));
     // All of them: the dark scheme may change the picture and leave the text colour alone.
     await pictures(darkPage, darkColors, ' (dark scheme)');
     // Spec 0046 AX3: links are judged again only where the dark scheme changes a colour.
     const shade = (list) => JSON.stringify(list.map((c) => [c.color, c.grounds]));
     const darkLinks = shade(darkColors) === shade(desk.colors) ? null : (await darkPage.evaluate(bookChecks)).links;
     await darkPage.close();
-    const lightPaths = new Set([...lightFails.values()].map(({ c }) => c.path));
     for (const f of darkFails.values()) {
       const { c, ratio, need } = f;
-      if (lightPaths.has(c.path)) continue;
       add('MT-CONTRAST', 'HIGH', `${c.path} (dark scheme)`, contrastMeasured(f), contrastFix(f));
     }
     if (desk.sizes.length > 8) add('MT-SIZE-COUNT', 'LOW', 'page at 1280px', `${desk.sizes.length} text sizes: ${desk.sizes.join(', ')}px`, 'a scale of 5 to 8 named sizes');
@@ -2297,7 +2356,7 @@ async function audit(target, opts = {}) {
         for (const [size, paths] of byValue(small)) add('MT-FIELD-SIZE', 'LOW', `${listed(paths)} at 375px`, `${size}px text in a form field: Safari on iPhone zooms the page in when a field under 16px takes focus`, 'font-size: 1rem or more on fields, at least on phones');
         const narrow = await p.evaluate(() => window.__mt.colorSamples());
         // Spec 0046 AX2: colours a media query sets, and text only a phone shows.
-        for (const f of contrastFailures(narrow).values()) if (!lightPaths.has(f.c.path)) add('MT-CONTRAST', 'HIGH', `${f.c.path} at 375px`, contrastMeasured(f), contrastFix(f));
+        for (const f of contrastFailures(unseen1280(narrow)).values()) if (!lightFails.has(`${f.c.path}|${f.c.color}|${f.c.bg}`)) add('MT-CONTRAST', 'HIGH', `${f.c.path} at 375px`, contrastMeasured(f), contrastFix(f));
         await pictures(p, narrow, ' at 375px');
       }
       if (r && r.hidden) add('MT-REFLOW', 'HIGH', `${r.culprits.join(', ')} at ${label}`, `text runs ${r.past}px past the ${r.vw}px viewport; hidden overflow keeps the page from scrolling, so it is cut off`, 'max-inline-size instead of fixed widths; let wide content scroll inside its own container');

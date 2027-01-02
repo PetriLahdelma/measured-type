@@ -39,12 +39,14 @@ test('CL1 the command writes a readable report, prints a summary and exits 0', (
 
 test('CL1 the report passes the skill\'s own audit with nothing above LOW, with a long address in it', async () => {
   // A stylesheet the page cannot read is named in full under "Not checked".
-  const folder = path.join(tmp, 'afolderwithalongname'.repeat(4));
-  fs.mkdirSync(folder);
-  fs.writeFileSync(path.join(folder, 'style.css'), 'body { color: #222 }');
-  fs.writeFileSync(path.join(folder, 'page.html'), fs.readFileSync(PAGE, 'utf8').replace('<style>', '<link rel="stylesheet" href="style.css"><style>'));
+  const folder = fs.mkdtempSync(path.join(tmp, 'afolder-'));
+  const sheet = `${'astylesheetwithalongname'.repeat(4)}.css`;
+  fs.writeFileSync(path.join(folder, sheet), 'body { color: #222 }');
+  fs.writeFileSync(path.join(folder, 'page.html'), fs.readFileSync(PAGE, 'utf8').replace('<style>', `<link rel="stylesheet" href="${sheet}"><style>`));
   run(path.join(folder, 'page.html'), '--out', 'own.html');
-  assert.match(fs.readFileSync(path.join(tmp, 'own.html'), 'utf8'), /afolderwithalongname[^<]*style\.css/);
+  const written = fs.readFileSync(path.join(tmp, 'own.html'), 'utf8');
+  assert.match(written, /astylesheetwithalongname[^<]*\.css/);
+  assert.doesNotMatch(written, /afolder-/);
   const r = spawnSync(process.execPath, [path.join(SKILL, 'scripts', 'page-audit.js'), 'own.html', '--json'], { cwd: tmp, env, encoding: 'utf8', maxBuffer: 1e8 });
   const own = JSON.parse(r.stdout);
   assert.equal(own.mode, 'rendered', 'the report was not opened in a browser');
@@ -148,6 +150,12 @@ test('CL1 the summary counts places and says when there is nothing', () => {
   const f = { rule: 'MT-QUOTES', severity: 'LOW', location: 'p', measured: 'm', fix: 'f' };
   assert.match(summary({ findings: [f, f] }), /1 thing to refine:\n\nFinishing touches\n {2}- Some quotation marks or apostrophes are not the right ones \(2 places\)/);
   assert.match(summary({ findings: [] }), /nothing to refine/);
+});
+
+test('FR16 a report that has no folder to go to is refused before the page is read', () => {
+  const r = run('page.html', '--out', 'none/report.html');
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /there is no folder none/);
 });
 
 test('RB3 a page with a file that never arrives still gets its report and its pictures', async () => {

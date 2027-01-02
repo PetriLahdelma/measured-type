@@ -70,9 +70,11 @@ function parseCss(source, lineOffset = 0) {
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (quote) {
+      // Spec 0051 FR4: a backslash takes the next character with it, and a line end closes a string left open.
+      if (c === '\\' && i + 1 < text.length) { buf += c + text[++i]; if (text[i] === '\n') line++; continue; }
       if (c === '\n') line++;
       buf += c;
-      if (c === quote && text[i - 1] !== '\\') quote = null;
+      if (c === quote || c === '\n') quote = null;
       continue;
     }
     if (c === '"' || c === "'") { quote = c; buf += c; continue; }
@@ -182,13 +184,16 @@ const READING_ELEMENT = /(^|[\s,>+~(])(body|p|li|dd|blockquote|article|main)\b/i
 // and neither is a control or a mark named after the text it serves (.copy-button, .post-icon).
 const READING_WORD = /^(prose|contents?|posts?|blogpost|entry|entries|docs?|document|copy|reading)$/;
 const CONTROL_WORD = /^(button|btn|icon|badge|toggle|trigger|tooltip)$/;
-// Every part ends in a note marker, whose line height is 0 so that it does not push lines apart.
-const RAISED = /^(?:[^,]*[\s>+~])?(?:sup|sub)(?:[.:#[][^,]*)?(?:,(?:[^,]*[\s>+~])?(?:sup|sub)(?:[.:#[][^,]*)?)*$/i;
 const nameWords = (name) => name.replace(/([a-z\d])([A-Z])/g, '$1-$2').toLowerCase().split(/[^a-z\d]+/).filter(Boolean);
-const isReading = (sel) => READING_ELEMENT.test(sel) || sel.split(/[\s,>+~]+/).some((part) => {
-  const words = nameWords(part);
-  return words.some((w) => READING_WORD.test(w)) && !words.some((w) => CONTROL_WORD.test(w));
-});
+const subjectOf = (part) => part.trim().split(/[\s>+~]+/).pop();
+// What is styled is the last name of each part: .content .icon is a mark, whatever it sits in (spec 0051 FR12).
+const isReading = (sel) => sel.split(',').some((part) => !nameWords(subjectOf(part)).some((w) => CONTROL_WORD.test(w))
+  && (READING_ELEMENT.test(part) || part.split(/[\s>+~]+/).some((name) => {
+    const words = nameWords(name);
+    return words.some((w) => READING_WORD.test(w)) && !words.some((w) => CONTROL_WORD.test(w));
+  })));
+// Every part ends in a note marker, whose line height is 0 so that it does not push lines apart.
+const isRaised = (sel) => sel.split(',').every((part) => /^(?:sup|sub)(?:[.:#[]|$)/i.test(subjectOf(part)));
 // A selector whose subject (the last compound of any of its parts) is a paragraph-level reading element.
 const READING_LEAF = /(^|[\s>+~,])(p|li|dd|blockquote)([.:#[][^\s>+~,]*)?\s*(,|$)/i;
 const CONTAINER = /prose|article|main|content|container|wrap|page|body|doc|post|entry|column|(^|[\s,>+~(])p\b/i;
@@ -197,7 +202,7 @@ const CONTAINER = /prose|article|main|content|container|wrap|page|body|doc|post|
 // A property left out here is still checked wherever a font size is set from it.
 const TYPE_WORD = /^(fonts?|text|fs|fz|heading|headline|title|type|typography|h[1-6])$/;
 const EITHER_WORD = /^(sizes?|steps?|scale|display|hero)$/;
-const BOX_WORD = /^(width|height|w|h|gap|space|spacing|margin|padding|inset|offset|gutter|columns?|radius|images?|img|icons?|avatar|logo|container|grid|viewport|context|section|block|inline|breakpoint|screen|border|shadow|indent|leading|tracking|weight|family|color|colour)$/;
+const BOX_WORD = /^(width|height|w|h|gap|space|spacing|margin|padding|inset|offset|gutter|columns?|radius|images?|img|icons?|avatar|logo|container|grid|viewport|context|section|block|inline|breakpoint|screen|top|right|bottom|left|measure|border|shadow|indent|leading|tracking|weight|family|color|colour)$/;
 function isSizeToken(name, uses) {
   const words = nameWords(name).flatMap((w) => (/^(fontsize|textsize)$/.test(w) ? ['font', 'size'] : w));
   if (words.some((w) => BOX_WORD.test(w))) return false;
@@ -296,6 +301,11 @@ function fontShorthand(value) {
 // property is defined nowhere: { value, names: [[name, value]] }, or null when one cannot be resolved.
 function resolveVars(value, vars, depth = 0) {
   if (depth > 6 || !vars) return null;
+  // Spec 0051 FR5: each value is worked out once, and one that grows past any real declaration is left unresolved.
+  const memo = (vars.memo ||= new Map());
+  const key = `${depth} ${value}`;
+  if (memo.has(key)) return memo.get(key);
+  memo.set(key, null);
   const names = [];
   let out = '';
   let i = 0;
@@ -319,9 +329,12 @@ function resolveVars(value, vars, depth = 0) {
     }
     if (defs) names.push([name, got]);
     out += value.slice(i, at) + got;
+    if (out.length > 10000) return null;
     i = end + 1;
   }
-  return { value: out + value.slice(i), names };
+  const resolved = { value: out + value.slice(i), names };
+  memo.set(key, resolved);
+  return resolved;
 }
 
 // Lexicon and Rubicon are text faces: "icon" counts as a word of its own, as Icon inside a name, or as "icons".
@@ -354,10 +367,12 @@ function lintCss(blocks, file, opts, out) {
     const hyphenated = b.decls.some((d) => /^(-webkit-)?hyphens$/.test(d.prop) && /auto/.test(d.value));
     // The same value on both physical sides reads the same in either direction.
     const symmetric = new Set();
+    const sides = new Map();
+    for (const d of b.decls) if (!sides.has(d.prop)) sides.set(d.prop, d);
     for (const d of b.decls) {
       const m = /^(.*?)(left|right)(.*)$/.exec(d.prop);
       if (!m || !PHYSICAL.test(d.prop)) continue;
-      const twin = b.decls.find((t) => t.prop === `${m[1]}${m[2] === 'left' ? 'right' : 'left'}${m[3]}`);
+      const twin = sides.get(`${m[1]}${m[2] === 'left' ? 'right' : 'left'}${m[3]}`);
       if (twin && twin.value.trim().toLowerCase() === d.value.trim().toLowerCase()) symmetric.add(d);
     }
     const decls = b.decls.flatMap((d) => {
@@ -390,7 +405,9 @@ function lintCss(blocks, file, opts, out) {
         } else if (TOKEN_CHECKED.test(d.prop) && opts.skipped) opts.unresolved = (opts.unresolved || 0) + 1;
       }
       // A fluid size token is reported at its definition, not again where it is used.
-      const reported = via && via.names.length && via.names.every(([n]) => isSizeToken(n, opts.uses));
+      // Spec 0051 FR6: unless the declaration adds a viewport length of its own.
+      const own = (d.font ? d.font.value : d.value).replace(/var\(\s*--[\w-]+\s*(?:,[^()]*)?\)/g, '');
+      const reported = via && via.names.length && via.names.every(([n]) => isSizeToken(n, opts.uses)) && !/\d([dsl]?v[wihb]|vmin|vmax)\b/i.test(own);
 
       const sizeish = d.prop === 'font-size' || (d.prop.startsWith('--') && isSizeToken(d.prop, opts.uses));
       const fluidHit = sizeish && !reported && fluid(v, rule, (why) => opts.skipped?.push(`${path.basename(file)}:${d.line} (${d.prop}: ${d.value}): ${why}; measure with page-audit.js`));
@@ -407,7 +424,7 @@ function lintCss(blocks, file, opts, out) {
       if (d.prop === 'line-height' && !HEADING.test(sel) && !/var\(/.test(v)) {
         if (/\d(px|em|rem|%)$/.test(v)) {
           add('MT-LH-LENGTH', 'MEDIUM', d, `${rule} is inherited as a fixed length`, 'a unitless value, for example 1.5');
-        } else if (/^[\d.]+$/.test(v) && parseFloat(v) < 1.3 && ((isReading(sel) && !RAISED.test(sel)) || isRoot)) {
+        } else if (/^[\d.]+$/.test(v) && parseFloat(v) < 1.3 && ((isReading(sel) && !isRaised(sel)) || isRoot)) {
           add('MT-LH-TIGHT', 'MEDIUM', d, `${rule} on reading text`, 'about 1.4 to 1.6 for body text');
         }
       }
@@ -488,24 +505,29 @@ function blankPairs(source, found) {
   for (const p of found) { out += source.slice(from, p.from) + blank(source.slice(p.from, p.to)); from = p.to; }
   return out + source.slice(from);
 }
-const blankCode = (source) => blankPairs(source, pairs(source, /<(script|style|code|pre|kbd|samp|tt|textarea)\b/gi, (m) => `</${m[1].toLowerCase()}>`));
-const blankComments = (source) => blankPairs(source, pairs(source, /<!--/g, () => '-->'));
+const closerOf = (m) => (m[1] ? `</${m[1].toLowerCase()}>` : '-->');
+// What opens first wins: a comment that names a tag opens no element, and a script that holds "<!--" no comment.
+const blankCode = (source) => blankPairs(source, pairs(source, /<!--|<(script|style|code|pre|kbd|samp|tt|textarea)\b/gi, closerOf));
+// Spec 0051 FR3: the tags a browser sees, without those in comments and scripts.
+const shownTags = (source) => [...upTo(blankPairs(source, pairs(source, /<!--|<(script|style)\b/gi, closerOf)
+  .map((p) => (p.open[1] ? { ...p, from: source.indexOf('>', p.inner) + 1 } : p))), '>').matchAll(/<([a-z][\w-]*)(?![\w-])[^>]*>/gi)];
+const attribute = (tag, name) => { const m = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag); return m && (m[1] ?? m[2] ?? m[3]); };
+const linkedSheets = (source) => shownTags(source).filter((m) => m[1].toLowerCase() === 'link' && /\bstylesheet\b/i.test(attribute(m[0], 'rel') || ''))
+  .map((m) => attribute(m[0], 'href')).filter(Boolean);
+// A value a template fills in later ({{ lang }}, <?= $lang ?>, ${lang}).
+const TEMPLATED = /\{\{|\{%|<[%?]|\$\{|^\{/;
 
 // The <style> elements of a page or component: their attributes, CSS and where the CSS starts.
-const styleBlocks = (source) => pairs(upTo(source, '>'), /<style\b([^>]*)>/gi, () => '</style>')
-  .map((p) => ({ attrs: p.open[1], css: source.slice(p.inner, p.close), at: p.inner }));
+const styleBlocks = (source) => pairs(upTo(source, '>'), /<!--|<script\b|<style\b([^>]*)>/gi, (m) => (m[0] === '<!--' ? '-->' : m[1] === undefined ? '</script>' : '</style>'))
+  .filter((p) => p.open[1] !== undefined).map((p) => ({ attrs: p.open[1], css: source.slice(p.inner, p.close), at: p.inner }));
 
 function lintHtml(source, file, opts, out) {
   const lineAt = lineIndex(source);
   for (const b of styleBlocks(source)) lintCss(parseCss(b.css, lineAt(b.at) - 1), file, opts, out);
-  const tags = [...upTo(source, '>').matchAll(/<([a-z][\w-]*)(?![\w-])[^>]*>/gi)];
+  const tags = shownTags(source);
   const named = (name) => tags.filter((m) => m[1].toLowerCase() === name);
   // Spec 0025 R15: the linter reads what is in the file; the stylesheets it links are named, not followed.
-  const links = named('link')
-    .filter((m) => /\srel\s*=\s*["']?[^"'>]*stylesheet/i.test(m[0]))
-    .map((m) => /\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(m[0]))
-    .map((h) => h && (h[1] ?? h[2] ?? h[3]))
-    .filter(Boolean);
+  const links = linkedSheets(source);
   if (links.length) opts.skipped.push(`stylesheets linked from ${path.basename(file)} (${links.join(', ')}): lint them directly, or run page-audit.js --lite, which follows local ones`);
   // Spec 0046 AX1: the attributes come in any order, quoted or not; the last viewport meta is in force.
   const meta = named('meta').filter((m) => /\sname\s*=\s*["']?viewport\b/i.test(m[0])).pop();
@@ -526,9 +548,10 @@ function lintHtml(source, file, opts, out) {
     const value = (lang[1] ?? lang[2] ?? lang[3]).trim();
     // An empty lang means "unknown language", valid on any element but <html>, which L1 reports.
     if (/^(script|style|template)$/i.test(m[1]) || !value || isLanguageTag(value)) continue;
+    if (TEMPLATED.test(value)) { opts.skipped?.push(`lang in ${path.basename(file)}: a template fills it in (${value}); check the finished page`); continue; }
     out.push({ rule: 'MT-LANG', severity: /^html$/i.test(m[1]) ? 'HIGH' : 'MEDIUM', file, line: lineAt(m.index), measured: `lang="${value}" on <${m[1].toLowerCase()}> is not a language tag`, fix: languageTagFix(value) });
   }
-  const words = blankComments(blankCode(source));
+  const words = blankCode(source);
   const closed = upTo(words, '>');
   const text = (closed
     // Spec 0041 I3: a block's tag leaves a paragraph separator, so each block is read on its own.
@@ -574,7 +597,7 @@ const BACKWARDS = /(?<![\p{L}\d‘’])‘(?:\d\ds?(?![\p{L}\d])|(?:tis|twas|til
 // The mark opens a real quotation when one closes after it in the same block. A plural possessive
 // (artists’) looks the same as a closing quote, so it counts as one: a missed slip, not a false one.
 const quotationAt = (text, m) => !m[0].endsWith('’') && /’(?![\p{L}\d])/u.test(text.slice(m.index + m[0].length).split(BLOCK_END)[0]);
-const ENDS_QUOTE = /^"[ \t]*(?:[.,;:!?)\]](?!\S*")|\u2029|$)/;
+const ENDS_QUOTE = /^"[ \t]*(?:[.,;:!?)\]](?!\S{0,200}")|\u2029|$)/;
 // Spec 0048 LA6: one hyphen with a space on each side, between words of a sentence. A list bullet has no
 // word before it on its line, a title (Name - Site) goes on with a capital or ends without a full stop, and
 // a subtraction has single letters, figures or one word on a side.
@@ -676,6 +699,7 @@ function textFindings(source) {
       if (rule === 'MT-RANGE' && /\d{4}-\d{2}-\d{2}/.test(text.slice(Math.max(0, m.index - 5), m.index + 12))) continue;
       // A leading zero (040-123) is a phone or code fragment, and a numbered standard (ISO 8601-1) is a name.
       if (rule === 'MT-RANGE' && (/^0\d|-0\d|^\d+\.\d+-(?:19|20)\d\d$/.test(m[0]) || /\b(?:[A-Z]{2,5}|iso|iec|ieee)\s?$/.test(text.slice(Math.max(0, m.index - 8), m.index)))) continue;
+      if (rule === 'MT-RANGE' && /^\d{3}-\d{4}$/.test(m[0]) && /\b(?:call|dial|ring|tel|telephone|phone|fax)\b[^.\n]{0,20}$/i.test(text.slice(Math.max(0, m.index - 32), m.index))) continue; // spec 0051 FR12
       // 0x1F is a hex number, 680x0 and 80x86 are families of processors.
       if (what.startsWith('x for') && /^0[xX]|[xX]0$|^80[xX]8[67]$/.test(m[0])) continue;
       if (re === SPACED_HYPHEN && !dashAt(text, m)) continue;
@@ -717,7 +741,8 @@ function stripLineComments(text, { slashSlash = true } = {}) {
     const c = text[i];
     if (quote) {
       out += c;
-      if (c === quote && text[i - 1] !== '\\') quote = null;
+      if (c === '\\' && i + 1 < text.length) out += text[++i];
+      else if (c === quote || c === '\n') quote = null;
       continue;
     }
     if (inUrl) {
@@ -882,11 +907,14 @@ function lintTailwind(source, file, opts, out) {
     lists.push({ tag: tagBefore(m.index), raw: [m[1]], at: m.index });
   }
   // 4. cn(), clsx() and friends anywhere else, such as a constant built before the JSX.
+  let read = 0; // a call inside another is read with it
   for (const m of source.matchAll(CLASS_CALL)) {
     const open = m.index + m[0].length - 1;
+    if (open < read) continue;
     if (handled.some(([a, b]) => open > a && open < b)) continue;
     const end = closing(source, open);
     if (end < 0) continue;
+    read = end;
     const t = classTokens(source.slice(open + 1, end));
     dynamic ||= t.dynamic;
     lists.push({ tag: '?', raw: t.tokens, at: m.index });
@@ -1097,7 +1125,8 @@ function changedLines(file, ref) {
   }
   // Spec 0049 SD1: colour or an outside diff tool set in the reader's git settings would leave no line to read,
   // and every finding would be dropped as unchanged.
-  const diff = execFileSync('git', ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-U0', ref, '--', file], { encoding: 'utf8' });
+  // Spec 0051 FR1: --text, because git shows no lines of a file it takes for binary or is told not to diff.
+  const diff = execFileSync('git', ['diff', '--text', '--no-color', '--no-ext-diff', '--no-textconv', '-U0', ref, '--', file], { encoding: 'utf8', maxBuffer: 2 ** 30 });
   const lines = new Set();
   for (const m of diff.matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm)) {
     const count = m[2] === undefined ? 1 : Number(m[2]);
@@ -1214,4 +1243,4 @@ if (require.main === module) {
   process.stdout.write(`${opts.json ? JSON.stringify(report, null, 2) : toMarkdown(report)}\n`, () => process.exit(report.verdict === 'Nothing checked' ? 2 : report.findings.some((f) => f.severity === 'HIGH') ? 1 : 0));
 }
 
-module.exports = { parseCss, evaluator, zoomProfile, lint, toMarkdown, verdictOf, textFindings, isLanguageTag, languageTagFix, blocksZoom, ICON_FONT };
+module.exports = { parseCss, evaluator, zoomProfile, lint, toMarkdown, verdictOf, textFindings, isLanguageTag, languageTagFix, blocksZoom, linkedSheets, ICON_FONT };

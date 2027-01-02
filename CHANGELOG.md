@@ -118,6 +118,19 @@ each change has a spec in [`specs/`](specs/).
   and no longer takes `oblique 10deg` in a `font` shorthand for the size (spec
   0050).
 - `page-audit.js --baseline --help` checks the page again (spec 0050).
+- Text that hid from the checks is judged (spec 0051): added lines of a file
+  that git does not diff, CSS after `"\\"` or an open string, a viewport length
+  beside a size token, text on a page that scrolls smoothly, running text in a
+  disabled fieldset and an element that fails only on a phone or in the dark
+  beside one of the same name.
+- These no longer block a correct page (spec 0051): tags in HTML comments, a
+  `lang` that a template fills in, text on a stroke, a table column, a layer
+  behind it or an inset shadow, a fixed box inside a transformed one, an icon
+  inside reading text and a telephone number.
+- A page whose script never stops, and a click that leads to an error page, end
+  the audit with one line (spec 0051).
+- The `measured-type` command refuses a missing `--out` folder before it reads
+  the page, and its report shortens every address in it (spec 0051).
 
 ## 1.11.0 (26 December 2026)
 

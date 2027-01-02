@@ -54,14 +54,15 @@ async function launch(chromium = require('playwright').chromium) {
 
 // A report may replace an earlier report, and no other file.
 function checkOut(out) {
+  if (!fs.existsSync(path.dirname(path.resolve(out)))) throw new UsageError(`there is no folder ${path.dirname(out)} to write the report in`);
   if (fs.existsSync(out) && (fs.statSync(out).isDirectory() || !fs.readFileSync(out, 'utf8').startsWith(HEAD))) {
     throw new UsageError(`${out} is there already and is not a report: choose another name with --out`);
   }
 }
 
 async function pictures(browser, url, patience) {
-  const out = [];
-  for (const [width, height] of [[1280, 900], [375, 800]]) {
+  return Promise.all([[1280, 900], [375, 800]].map(async ([width, height]) => { // both at once, so that they wait no longer than the audit (RB3)
+    let shot;
     const page = await browser.newPage({ viewport: { width, height } });
     // Spec 0047 RB3: a file that never arrives does not hold the picture back, and a page that sends the
     // reader on by script is taken where it leads.
@@ -72,15 +73,15 @@ async function pictures(browser, url, patience) {
         await page.evaluate(() => Promise.race([document.fonts.ready.then(() => 0), new Promise((r) => setTimeout(r, 3000, 0))]));
         const title = await page.title();
         const lang = await page.evaluate(() => document.documentElement.lang);
-        out.push({ width, height, title, lang, data: (await page.screenshot({ type: 'jpeg', quality: 70 })).toString('base64') });
+        shot = { width, height, title, lang, data: (await page.screenshot({ type: 'jpeg', quality: 70 })).toString('base64') };
         break;
       } catch (err) {
         if (hops === 3) throw err;
       }
     }
     await page.close();
-  }
-  return out;
+    return shot;
+  }));
 }
 
 async function main(args) {

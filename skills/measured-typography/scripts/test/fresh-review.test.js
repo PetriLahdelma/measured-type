@@ -1,0 +1,150 @@
+// Spec 0051: what a reader who wrote none of it found in the changes of specs 0045 to 0049.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const http = require('node:http');
+const os = require('node:os');
+const path = require('node:path');
+const { execFileSync } = require('node:child_process');
+const { chromium } = require('playwright');
+const { audit } = require('../page-audit.js');
+const { lint, textFindings } = require('../lint-css.js');
+
+let browser;
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-fresh-'));
+test.before(async () => { browser = await chromium.launch(); });
+test.after(async () => { await browser.close(); fs.rmSync(tmp, { recursive: true, force: true }); });
+let n = 0;
+const write = (ext, text) => { const f = path.join(tmp, `f${n++}.${ext}`); fs.writeFileSync(f, text); return f; };
+const rules = (ext, text) => lint([write(ext, text)]).findings.map((f) => f.rule);
+const doc = (body, css = '', head = '') => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">${head}<title>t</title><style>body { margin: 1rem; font: 1rem/1.5 serif; color: #222; background: #fff } ${css}</style></head><body>${body}</body></html>`;
+const pale = async (body, css) => { const r = await audit(write('html', doc(body, css)), { browser }); return { r, at: r.findings.filter((f) => f.rule === 'MT-CONTRAST').map((f) => f.location) }; };
+
+test('FR1 --diff reads a file that git is told not to diff or takes for binary', () => {
+  const dir = fs.mkdtempSync(path.join(tmp, 'git-'));
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...a], { cwd: dir });
+  const cwd = process.cwd();
+  git('init', '-q');
+  fs.writeFileSync(path.join(dir, '.gitattributes'), 'a.css -diff\n');
+  for (const f of ['a.css', 'b.css']) fs.writeFileSync(path.join(dir, f), '/* \0 */\np { color: red }\n');
+  git('add', '-A'); git('commit', '-qm', 'x', '--no-verify');
+  process.chdir(dir);
+  try {
+    for (const f of ['a.css', 'b.css']) {
+      fs.appendFileSync(f, 'h1 { font-size: 5vw }\n');
+      assert.deepEqual(lint([f], { diff: 'HEAD' }).findings.map((x) => x.rule), ['MT-ZOOM-VW'], f);
+    }
+  } finally { process.chdir(cwd); }
+});
+
+test('FR2 a page that scrolls smoothly is measured where its text is', async () => {
+  const body = (c) => `<div style="height:3000px"></div><div style="position:relative;height:3rem"><div style="position:absolute;inset:0;background:#000"></div><p style="position:relative;color:${c}">Text</p></div>`;
+  assert.equal((await pale(body('#222'), 'html { scroll-behavior: smooth }')).at.length, 1);
+  assert.deepEqual((await pale(body('#fff'), 'html { scroll-behavior: smooth }')).at, []);
+});
+
+test('FR3 tags in comments and scripts are not read, and a lang a template fills in is not verified', () => {
+  const meta = (c) => `<meta name="viewport" content="${c}">`;
+  const page = (x) => `<!doctype html>${x}<title>t</title><p>x</p></html>`;
+  assert.deepEqual(rules('html', page(`<html lang="en">${meta('user-scalable=no')}<!-- ${meta('width=device-width')} -->`)), ['MT-VIEWPORT-ZOOM']);
+  assert.deepEqual(rules('html', page(`<html lang="en">${meta('width=device-width')}<!-- ${meta('user-scalable=no')} -->`)), []);
+  assert.deepEqual(rules('html', page('<!--[if lt IE 9]><html class="ie"><![endif]--><html lang="en">')), []);
+  assert.deepEqual(rules('html', page(`<html lang="en"><!-- <script> -->${meta('user-scalable=no')}<script>1</script>`)), ['MT-VIEWPORT-ZOOM']);
+  assert.deepEqual(rules('html', page(`<html lang="en"><style>p { color: red }</style>${meta('user-scalable=no')}`)), ['MT-VIEWPORT-ZOOM'], 'a tag right after a style element');
+  for (const lang of ['{{ .Site.Lang }}', '<?= $lang ?>', '${lang}']) {
+    const r = lint([write('html', page(`<html lang="${lang}">`))]);
+    assert.deepEqual(r.findings, [], lang);
+    assert.match(r.notVerified.join(), /a template fills it in/, lang);
+  }
+  assert.deepEqual(rules('html', page('<html lang="en_US">')), ['MT-LANG']);
+});
+
+test('FR4 a string ends where CSS ends it', () => {
+  assert.deepEqual(rules('css', 'a::before { content: "\\\\" } h1 { font-size: 5vw }'), ['MT-ZOOM-VW']);
+  assert.deepEqual(rules('css', "a { content: 'x\n}\nh1 { font-size: 5vw }"), ['MT-ZOOM-VW']);
+  assert.deepEqual(rules('css', 'a::before { content: "} h1 { font-size: 5vw }\\"" }'), []);
+});
+
+test('FR5 input whose reading grew with its square or faster is read in time', () => {
+  const nest = Array.from({ length: 6 }, (_, i) => `--a${i}:${` var(--a${i + 1})`.repeat(22)};`).join('');
+  const cases = [
+    ['css', `:root{${nest}--a6:1px}p{font-size:var(--a0)}`],
+    ['css', `a{${'left:1;'.repeat(25000)}}`],
+    ['css', `.copy a${' sup.x'.repeat(20000)},x{line-height:1}`],
+    ['jsx', `const a = ${'cn('.repeat(20000)}"p"${')'.repeat(20000)}`],
+    ['html', `<p>1" ${'".'.repeat(50000)}</p>`],
+    ['html', `<html lang="en"><link${' rel=a'.repeat(20000)}>`],
+  ];
+  for (const [ext, text] of cases) {
+    const from = Date.now();
+    rules(ext, text);
+    assert.ok(Date.now() - from < 3000, `${Date.now() - from}ms for ${text.slice(0, 40)}`);
+  }
+});
+
+test('FR6 a viewport length beside a size token is checked', () => {
+  assert.deepEqual(rules('css', ':root { --font-size-min: 14px } h1 { font-size: max(var(--font-size-min), 5vw) }'), ['MT-ZOOM-VW']);
+  assert.deepEqual(rules('css', ':root { --font-size-h: 5vw } h1 { font-size: var(--font-size-h) }'), ['MT-ZOOM-VW']);
+});
+
+test('FR7 a pale element at 375px is found beside one of the same name that is pale everywhere', async () => {
+  const { at, r } = await pale('<div><p>One</p></div><div><p style="color:#bbb">Two</p></div><div><p id="n">Three</p></div>'.replace(' id="n"', ''), '@media (max-width: 600px) { div:last-of-type p { color: #ddd } }');
+  assert.deepEqual(at.map((l) => / at 375px/.test(l)).sort(), [false, true], JSON.stringify(r.findings));
+});
+
+test('FR8 a click that leads to an error page audits nothing', async () => {
+  const server = http.createServer((q, a) => { a.writeHead(q.url === '/' ? 200 : 404, { 'content-type': 'text/html' }); a.end(doc(q.url === '/' ? '<a class="n" href="/gone">Go</a>' : '<p>Gone</p>')); });
+  await new Promise((r) => server.listen(0, r));
+  try { await assert.rejects(audit(`http://127.0.0.1:${server.address().port}/`, { browser, click: ['a.n'] }), /nothing was audited/); } finally { server.close(); }
+});
+
+test('FR9 running text in a disabled fieldset keeps its contrast; its legend and controls need none', async () => {
+  const { at } = await pale('<fieldset disabled><legend>Name</legend><p>Read this</p><label>Off <input></label></fieldset>', 'p, legend, label { color: #ccc }');
+  assert.deepEqual(at, ['fieldset > p']);
+});
+
+test('FR10 a thick stroke is a ground for the text of a drawing', async () => {
+  const svg = (x) => `<svg width="200" height="80">${x}</svg>`;
+  const { at, r } = await pale(svg('<line x1="0" y1="20" x2="200" y2="20" stroke="#036" stroke-width="40"/><text class="ok" x="5" y="25" fill="#fff">Fine</text>')
+    + svg('<line x1="0" y1="20" x2="200" y2="20" stroke="#9cf" stroke-width="40"/><text class="lost" x="5" y="25" fill="#fff">Lost</text>')
+    + '<svg width="200" height="200"><circle cx="100" cy="100" r="60" fill="none" stroke="#036" stroke-width="60"/><text class="ring" x="85" y="45" fill="#fff">Ring</text></svg>');
+  assert.deepEqual(at, ['svg > text.lost'], JSON.stringify(r.findings));
+});
+
+test('FR11 a fixed box that scrolls with a transformed parent is a ground where it is', async () => {
+  const body = (c) => `<div style="transform:translateZ(0)"><div style="height:4000px">Top</div><div style="position:fixed;top:3000px;left:0;right:0;height:60px;background:#000"></div><p style="position:absolute;top:3010px;margin:0;color:${c}">Text</p></div>`;
+  assert.deepEqual((await pale(body('#fff'))).at, []);
+  assert.equal((await pale(body('#222'))).at.length, 1);
+});
+
+test('FR12 a mark inside reading text, a box named after text and a telephone number are left alone', () => {
+  assert.deepEqual(rules('css', '.content .icon { line-height: 1 } .docs .btn { font-size: 12px; line-height: 1 }'), []);
+  assert.deepEqual(rules('css', '.content .icon p { line-height: 1 }'), ['MT-LH-TIGHT']);
+  assert.deepEqual(rules('css', ':root { --title-top: 20vw; --text-measure: 60vw }'), []);
+  const ranges = (t) => textFindings(t).filter((f) => f.rule === 'MT-RANGE').length;
+  assert.equal(ranges('Call us on 555-1234.'), 0);
+  assert.equal(ranges('See pages 950-1020.'), 1);
+});
+
+test('FR13 a column, a layer behind a label and an inset shadow are grounds', async () => {
+  const body = (c) => `<table style="color:${c}"><col style="background:#111"><tr><td>Cell</td></tr></table><p><a class="b">Label</a></p><p class="s">Shadow</p>`;
+  const css = (c) => `.b { position: relative; z-index: 0; display: inline-block; padding: 12px; color: ${c} } .b::before { content: ""; position: absolute; inset: 3px; background: #111; z-index: -1 } .s { color: ${c}; box-shadow: inset 0 0 0 99px #111 }`;
+  const fine = await pale(body('#fff'), css('#fff'));
+  assert.deepEqual(fine.at, [], JSON.stringify(fine.r.findings));
+  assert.equal((await pale(body('#222'), css('#222'))).at.length, 3);
+});
+
+test('FR14 a script that never lets go of the page ends the audit', async () => {
+  const own = await chromium.launch();
+  try {
+    const f = write('html', doc('<p>x</p>', '', '<script>addEventListener("load", () => setTimeout(() => { for (;;); }, 0))</script>'));
+    await assert.rejects(audit(f, { browser: own, patience: 1 }), /never lets go of the page/);
+  } finally { await own.close(); }
+});
+
+test('FR15 lite mode reads a stylesheet whose address has no quotes, and keeps what the linter could not check', async () => {
+  const css = write('css', 'h1 { font-size: 5vw } h2 { font-size: 5cqi }');
+  const r = await audit(write('html', doc('<h1>x</h1>', '', `<link rel=stylesheet href=${path.basename(css)}>`)), { lite: true });
+  assert.deepEqual(r.findings.map((f) => f.rule), ['MT-ZOOM-VW']);
+  assert.match(r.notVerified.join(), /container units/);
+});
