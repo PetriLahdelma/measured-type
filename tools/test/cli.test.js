@@ -183,7 +183,7 @@ test('FR14 a page that never answers ends the wait for its pictures', async () =
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-loop-'));
   const file = path.join(dir, 'a.html');
   fs.writeFileSync(file, '<!doctype html><html lang="en"><title>t</title><p>x</p><script>addEventListener("load", () => setTimeout(() => { for (;;); }, 0))</script></html>');
-  const browser = await launch();
+  const browser = await launch(require(require.resolve('playwright', { paths: [SKILL] })).chromium);
   try {
     await assert.rejects(pictures(browser, target(file), 1, 4), /never lets go of the page/);
   } finally { await browser.close(); fs.rmSync(dir, { recursive: true, force: true }); }
