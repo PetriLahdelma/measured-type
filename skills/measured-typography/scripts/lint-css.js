@@ -208,19 +208,57 @@ function plain(sel) {
     else if (c === ']') attribute = false;
     else if (c === '(' && !attribute && (depth || /:(?:not|has|nth-[a-z-]+)$/i.test(out.slice(-20)))) depth++;
     else if (c === ')' && !attribute && depth) { depth--; continue; }
-    if (!depth) out += (quote ? /[\s,>+~[\]]/ : attribute ? /[\s,>+~]/ : /$^/).test(c) ? '_' : c;
+    if (!depth) out += (quote ? /[\s,>+~[\]()]/ : attribute ? /[\s,>+~]/ : /$^/).test(c) ? '_' : c;
   }
   return out;
+}
+// The selectors a list stands for, one for each alternative of its :is() and :where(): p:is(.icon, .body) is
+// p:is(.icon) and p:is(.body). A list that stands for too many is split at every comma (spec 0051 FR12).
+function alternatives(sel) {
+  const s = plain(sel);
+  const groups = s.match(/:(?:is|where)\(/gi);
+  if (!groups || groups.length > 8) return s.split(',');
+  let i = 0;
+  let many = false;
+  const read = (inside) => {
+    const all = [];
+    let now = [''];
+    let depth = 0; // of the other brackets
+    while (i < s.length && !many) {
+      const group = /^:(?:is|where)\(/i.exec(s.slice(i, i + 7));
+      if (group) {
+        i += group[0].length;
+        const inner = read(true);
+        i++;
+        many ||= now.length * inner.length > 200;
+        if (!many) now = now.flatMap((n) => inner.map((a) => `${n}${group[0]}${a.trim()})`));
+        continue;
+      }
+      const c = s[i];
+      if (c === ')' && inside && !depth) break;
+      if (c === ',' && !depth) { all.push(...now); now = ['']; i++; continue; }
+      if (c === '(') depth++;
+      else if (c === ')' && depth) depth--;
+      let to = i + (c === '\\' ? 2 : 1);
+      while (to < s.length && !/[:(),\\]/.test(s[to])) to++;
+      const text = s.slice(i, to);
+      now = now.map((n) => n + text);
+      i = to;
+    }
+    return [...all, ...now];
+  };
+  const all = read(false);
+  return many ? s.split(',') : all;
 }
 const subjectOf = (part) => part.trim().split(/[\s>+~]+/).pop();
 // What is styled is the last name of each part: .content .icon is a mark, whatever it sits in (spec 0051 FR12).
 // A class, a role or a slot names a mark; another attribute, such as data-icon or aria-label, only mentions one.
 // In what plain() returns, [class ~= "icon"] is [class__=_"icon"].
 const isControl = (name) => nameWords(name.replace(/\[(?!_*(?:class|id|role|data-slot|data-part|data-component)_*[|^$*]?=)[^\][]*\]/gi, ' ')).some((w) => CONTROL_WORD.test(w));
-const isReading = (sel) => plain(sel).split(',').some((part) => !isControl(subjectOf(part))
+const isReading = (sel) => alternatives(sel).some((part) => !isControl(subjectOf(part))
   && (READING_ELEMENT.test(part) || part.split(/[\s>+~]+/).some((name) => nameWords(name).some((w) => READING_WORD.test(w)) && !isControl(name))));
 // Every part ends in a note marker, whose line height is 0 so that it does not push lines apart.
-const isRaised = (sel) => plain(sel).split(',').every((part) => /^(?::(?:is|where)\()?(?:sup|sub)(?:[.:#[)]|$)/i.test(subjectOf(part)));
+const isRaised = (sel) => alternatives(sel).every((part) => /^(?::(?:is|where)\()?(?:sup|sub)(?:[.:#[)]|$)/i.test(subjectOf(part)));
 // A selector whose subject (the last compound of any of its parts) is a paragraph-level reading element.
 const READING_LEAF = /(^|[\s>+~,])(p|li|dd|blockquote)([.:#[][^\s>+~,]*)?\s*(,|$)/i;
 const CONTAINER = /prose|article|main|content|container|wrap|page|body|doc|post|entry|column|(^|[\s,>+~(])p\b/i;
@@ -875,13 +913,15 @@ function closing(source, open) {
 }
 
 // Class names inside an expression: string literals, quoted and bare object keys, and the static parts
-// of template literals. A token that touches an interpolation is partial and left out.
+// of template literals, each with its place in the expression. A token that touches an interpolation is partial
+// and left out.
+const wordsAt = (text, at) => Array.from(text.matchAll(/\S+/g), (w) => [w[0], at + w.index]);
 function classTokens(expr) {
   const tokens = [];
   const unread = []; // where the ${...} parts are
   let dynamic = false;
   for (const m of expr.matchAll(/"([^"\\]*)"|'([^'\\]*)'|`([^`\\]*)`|[{,]\s*([a-zA-Z][\w-]*)\s*:/g)) {
-    if (m[4]) { tokens.push(m[4]); continue; }
+    if (m[4]) { tokens.push([m[4], m.index + m[0].indexOf(m[4])]); continue; }
     const text = m[1] ?? m[2] ?? m[3] ?? '';
     if (m[3] !== undefined && text.includes('${')) {
       dynamic = true;
@@ -890,20 +930,20 @@ function classTokens(expr) {
       for (let at = text.indexOf('${'); at >= 0; at = text.indexOf('${', from)) {
         // An object in the part has braces of its own; a part whose end is not found goes on to the end of the text.
         const end = closing(text, at + 1);
-        parts.push(text.slice(from, at));
+        parts.push([text.slice(from, at), from]);
         from = end < 0 ? text.length : end + 1;
         unread.push([m.index + 1 + at, m.index + 1 + from]);
       }
-      parts.push(text.slice(from));
-      parts.forEach((part, i) => {
-        const words = part.split(/\s+/);
+      parts.push([text.slice(from), from]);
+      parts.forEach(([part, at], i) => {
+        const words = wordsAt(part, m.index + 1 + at);
         if (i > 0 && !/^\s/.test(part)) words.shift();
         if (i < parts.length - 1 && !/\s$/.test(part)) words.pop();
         tokens.push(...words);
       });
-    } else tokens.push(...text.split(/\s+/));
+    } else tokens.push(...wordsAt(text, m.index + 1));
   }
-  return { tokens: tokens.filter((t) => /^[!-]?[\w[\]().:/%#-]+$/.test(t)), dynamic, unread };
+  return { tokens: tokens.filter(([t]) => /^[!-]?[\w[\]().:/%#-]+$/.test(t)), dynamic, unread };
 }
 
 const CLASS_CALL = /\b(?:cn|clsx|classnames|classNames|cva|twMerge|twJoin)\(/g;
@@ -915,13 +955,15 @@ function lintTailwind(source, file, opts, out) {
     const m = open >= 0 && /^<([a-zA-Z][\w.-]*)/.exec(source.slice(open, open + 40));
     return m ? m[1].toLowerCase() : '?';
   };
+  const placed = (tokens, from) => tokens.map(([t, at]) => [t, from + at]);
   let dynamic = false;
   const handled = [];
   const lists = [];
   // 1. Literal attributes: class="...", className="...", className={"..."}, className={`...`} without ${}.
   const ATTR = /<([a-zA-Z][\w.-]*)(?![\w.-])[^<]*?(?<![:\w-])class(?:Name)?\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*(?:"([^"]*)"|'([^']*)'|`([^`$]*)`)\s*\})/g;
   for (const m of source.matchAll(ATTR)) {
-    lists.push({ tag: m[1].toLowerCase(), raw: (m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? '').split(/\s+/).filter(Boolean), at: m.index + m[0].search(/class(Name)?\s*=/), end: m.index + m[0].length });
+    const text = m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? '';
+    lists.push({ tag: m[1].toLowerCase(), raw: wordsAt(text, m.index + m[0].lastIndexOf(text)), at: m.index + m[0].search(/class(Name)?\s*=/), end: m.index + m[0].length });
   }
   // 2. Expression attributes: className={...}, class={...}, class:list={...}, Vue :class="..." and v-bind:class="...".
   for (const m of source.matchAll(/(?<![\w-])(className|class|class:list|:class|v-bind:class)\s*=\s*([{"])/g)) {
@@ -940,14 +982,14 @@ function lintTailwind(source, file, opts, out) {
     }
     const t = classTokens(expr);
     const tag = tagBefore(m.index);
-    const list = { tag, raw: t.tokens, at: m.index, end };
+    const list = { tag, raw: placed(t.tokens, open + 1), at: m.index, end };
     handled.push({ open, end, list, unread: t.unread.map(([a, b]) => [open + 1 + a, open + 1 + b]) });
     dynamic ||= t.dynamic;
     lists.push(list);
   }
   // 3. Svelte class:name={...} directives.
   for (const m of source.matchAll(/(?<![\w-])class:(?!list\b)([\w[\]().:/%#-]+?)(?==|\s|\/?>)/g)) {
-    lists.push({ tag: tagBefore(m.index), raw: [m[1]], at: m.index });
+    lists.push({ tag: tagBefore(m.index), raw: [[m[1], m.index]], at: m.index });
   }
   // 4. cn(), clsx() and friends anywhere else, such as a constant built before the JSX.
   // A call inside another is read with it, unless it is in a ${...} part; there, one of up to 2,000 characters is read,
@@ -972,30 +1014,30 @@ function lintTailwind(source, file, opts, out) {
     dynamic ||= t.dynamic;
     if (nested) {
       inner = end;
-      (attribute ? attribute.list : around).raw.push(...t.tokens);
+      (attribute ? attribute.list : around).raw.push(...placed(t.tokens, open + 1));
     } else {
       read = end;
       unread = t.unread.map(([a, b]) => [open + 1 + a, open + 1 + b]);
-      around = { tag: '?', raw: t.tokens, at: m.index, end };
+      around = { tag: '?', raw: placed(t.tokens, open + 1), at: m.index, end };
       lists.push(around);
     }
   }
   if (dynamic) opts.skipped?.push(`${path.basename(file)}: interpolated parts of class expressions (\${...} in template literals) are not read`);
-  for (const l of lists) checkClasses(l.tag, l.raw, lineAt(l.at), file, opts, out, l.end ? source.slice(l.at, l.end).split('\n') : ['']);
+  for (const l of lists) checkClasses(l, lineAt, file, opts, out);
 }
 
-// `text` holds the lines of the list. A finding about one class is on the lines that have it, and a finding about
-// a class and another that is missing is on all of them, so that --diff sees a change to either (spec 0051 FR17).
-function checkClasses(tag, raw, start, file, opts, out, text) {
+// A list is { tag, raw: [[class, index]], at, end }. A finding is on the line of its class. One that also depends
+// on the other classes of the list is kept by --diff when any line of the list changed (spec 0051 FR17).
+function checkClasses({ tag, raw: placed, at, end = at }, lineAt, file, opts, out) {
+  const raw = placed.map(([c]) => c);
+  const start = lineAt(at);
+  const all = Array.from({ length: lineAt(end) - start + 1 }, (_, i) => start + i);
   // Spec 0030 X5: variants end at the last colon outside square brackets (text-[length:5vw] keeps its colon).
   const utility = (c) => { let depth = 0; let cut = -1; for (let i = 0; i < c.length; i++) { if (c[i] === '[') depth++; else if (c[i] === ']') depth--; else if (c[i] === ':' && depth === 0) cut = i; } return c.slice(cut + 1); };
   const base = raw.map((c) => utility(c).replace(/^!/, ''));
   const has = (c) => base.includes(c);
-  let token; // the class that is looked at
-  const add = (rule, severity, measured, fix) => {
-    const on = text.length > 1 && token ? text.flatMap((t, i) => (t.includes(token) ? [start + i] : [])) : [];
-    out.push({ rule, severity, file, line: on[0] ?? start, ...(text.length > 1 ? { on: on.length ? on : text.map((t, i) => start + i) } : {}), measured, fix });
-  };
+  let line = start; // of the class that is looked at
+  const add = (rule, severity, measured, fix, on) => out.push({ rule, severity, file, line, ...(on ? { on } : {}), measured, fix });
   const reading = READING_TAG.test(tag);
   const label = tag === '?' ? 'class list' : `<${tag}> class`;
   // Physical utilities on both sides with the same value, or left-1/2 pulled back by -translate-x-1/2, read the same in either direction.
@@ -1004,14 +1046,14 @@ function checkClasses(tag, raw, start, file, opts, out, text) {
     .replace(/^(border|rounded)-([lr])(-|$)/, (x, a, side, rest) => `${a}-${side === 'l' ? 'r' : 'l'}${rest}`);
   const neutral = (b) => (twinOf(b) !== b && base.includes(twinOf(b))) || (/^(left|right)-1\/2$/.test(b) && base.some((t) => /^-translate-x-1\/2$/.test(t)));
 
-  if (has('text-justify') && !has('hyphens-auto')) add('MT-JUSTIFY', 'MEDIUM', `${label} text-justify without hyphens-auto`, 'text-start, or hyphens-auto on a wide measure');
+  if (has('text-justify') && !has('hyphens-auto')) add('MT-JUSTIFY', 'MEDIUM', `${label} text-justify without hyphens-auto`, 'text-start, or hyphens-auto on a wide measure', all);
   base.forEach((b, i) => {
-    token = raw[i];
+    line = lineAt(placed[i][1]);
     const size = /^text-\[(.+)\]$/.exec(b);
     const hit = size && fluid(size[1].replace(/_/g, ' ').replace(/^length:/, ''), `${label} ${raw[i]}`, (why) => opts.skipped?.push(`${path.basename(file)}:${start} (${raw[i]}): ${why}`));
     if (hit) add(...hit);
     const logical = logicalClass(b);
-    if (logical && !neutral(b)) add('MT-PHYSICAL', opts.rtl ? 'HIGH' : 'LOW', `${label} ${raw[i]}`, `${raw[i].replace(b, logical)} (the logical utility)`);
+    if (logical && !neutral(b)) add('MT-PHYSICAL', opts.rtl ? 'HIGH' : 'LOW', `${label} ${raw[i]}`, `${raw[i].replace(b, logical)} (the logical utility)`, all);
     const ls = /^tracking-\[(-?[\d.]+)px\]$/.exec(b);
     if (ls && parseFloat(ls[1]) !== 0) add('MT-LS-PX', 'LOW', `${label} ${raw[i]}`, `tracking-[${+(parseFloat(ls[1]) / 16).toFixed(3)}em]`);
     const ch = /^max-w-\[([\d.]+)ch\]$/.exec(b);
@@ -1025,9 +1067,9 @@ function checkClasses(tag, raw, start, file, opts, out, text) {
     if (reading && /^font-(thin|extralight|light)$/.test(b)) add('MT-WEIGHT-THIN', 'MEDIUM', `${label} ${raw[i]} on reading text`, 'font-normal or heavier for reading text');
     if (reading && /^leading-(none|tight)$/.test(b)) add('MT-LH-TIGHT', 'MEDIUM', `${label} ${raw[i]} on reading text`, 'leading-relaxed (1.625) or leading-normal (1.5) for body text');
   });
-  token = null;
+  line = start;
   if (has('uppercase') && !base.some((b) => /^tracking-(wider|widest|\[|\()/.test(b))) {
-    add('MT-CAPS-TRACKING', 'LOW', `${label} uppercase without enough tracking (tracking-wide is 0.025em, under 5%)`, 'tracking-wider (0.05em) or tracking-[0.06em]');
+    add('MT-CAPS-TRACKING', 'LOW', `${label} uppercase without enough tracking (tracking-wide is 0.025em, under 5%)`, 'tracking-wider (0.05em) or tracking-[0.06em]', all);
   }
 }
 
@@ -1223,8 +1265,12 @@ function lint(targets, options = {}) {
     lintFile(file, src, opts, out);
     if (opts.diff) {
       const changed = changedLines(file, opts.diff);
+      const lists = new Map(); // whether a list of classes changed, looked up once for all its findings
       const touched = (f) => {
-        if (f.on) return f.on.some((l) => changed.has(l));
+        if (f.on) {
+          if (!lists.has(f.on)) lists.set(f.on, f.on.some((l) => changed.has(l)));
+          return lists.get(f.on);
+        }
         for (let l = f.line; l <= (f.endLine || f.line); l++) if (changed.has(l)) return true;
         return false;
       };

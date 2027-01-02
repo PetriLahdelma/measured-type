@@ -90,6 +90,9 @@ test('FR17 --diff sees a change on any line of a class list, and only the classe
     ['const a = cn(', '"text-[1rem]",', '"text-[6vw]");'], '"text-[5vw]",', ['MT-ZOOM-VW'],
     ['<p class="text-justify', 'hyphens-auto', 'b">x</p>'], 'hyphens-none', ['MT-JUSTIFY'],
     ['<p class="text-[5vw]', 'a', 'b">x</p>'], 'c', [],
+    ['const a = cn(', '// text-[5vw] old', '"text-[5vw]");'], '// text-[5vw] new', [],
+    ['const a = cn(', '"focus:text-[1rem]",', '"text-[5vw]");'], '"focus:text-[5vw]",', ['MT-ZOOM-VW'],
+    ['<p class="mr-4', 'ml-4', 'b">x</p>'], 'mt-4', ['MT-PHYSICAL'],
   ];
   process.chdir(dir);
   try {
@@ -101,6 +104,7 @@ test('FR17 --diff sees a change on any line of a class list, and only the classe
       const found = lint(['a.jsx'], { diff: 'HEAD' }).findings;
       assert.deepEqual(found.map((x) => x.rule), expected, lines.join(' '));
       if (expected[0] === 'MT-ZOOM-VW') assert.equal(found[0].line, 2, 'on the line of the class');
+      if (expected[0] === 'MT-PHYSICAL') assert.equal(found[0].line, 1, 'on the line of the class');
     }
   } finally { process.chdir(cwd); }
 });
@@ -117,6 +121,10 @@ test('FR5 input whose reading grew with its square or faster is read in time', (
     ['css', `${'.a[b="c d"]:not(:has('.repeat(10000)}{line-height:1}`],
     ['jsx', `<a className={${'cn(`${'.repeat(5000)}"p"${'}`)'.repeat(5000)}}>`],
     ['jsx', `const a = cn("${'text-[5vw]\n'.repeat(3000)}")`],
+    ['jsx', `const a = cn("${'ml-4\n'.repeat(20000)}")`],
+    ['css', `${':is(a,b)'.repeat(20000)}{line-height:1}`],
+    ['css', `${':is('.repeat(20000)}{line-height:1}`],
+    ['css', `.copy${':is(.a,.b,.c,.d,.e,.f)'.repeat(8)}{line-height:1}`],
     ['html', `<p>1" ${'".'.repeat(50000)}</p>`],
     ['html', `<html lang="en"><link${' rel=a'.repeat(20000)}>`],
   ];
@@ -185,6 +193,9 @@ test('FR12 a mark inside reading text, a box named after text and a telephone nu
   for (const sel of ['.content p:has(.icon)', '.content p:has(> a:not(:is(.btn, .icon)))', '.content p[data-icon]', '.content p[aria-label="[icon] x"]']) assert.deepEqual(rules('css', `${sel} { font-size: 12px; line-height: 1 }`).sort(), ['MT-FONT-PX', 'MT-LH-TIGHT'], sel);
   for (const sel of ['.content sup[aria-label="Note 1"]', ".content sup[aria-label='a, b > c']", '.content sup:not(.a, .b)', '.content :is(sup, sub)', '.content .icon:nth-child(2n + 1)', '.content .icon[aria-label="a b"]', '.content [class~="icon"]', '.content [ class = "icon" ]', '.content [id|="icon"]', '.content [data-slot="icon"]', '.content span[class*="icon"]']) assert.deepEqual(rules('css', `${sel} { line-height: 0 }`), [], sel);
   assert.deepEqual(rules('css', '.content p[aria-label="a b"] { line-height: 1 }'), ['MT-LH-TIGHT']);
+  // Each alternative of :is() and :where() is judged with the selector around it, in any order.
+  for (const sel of ['.content p:is(.icon, .body)', '.content p:is(.body, .icon)', '.content p:where(:is(.icon, .btn), .body)', '.content p:is(.icon, [class="a):is(b, c"])']) assert.deepEqual(rules('css', `${sel} { font-size: 12px; line-height: 1 }`).sort(), ['MT-FONT-PX', 'MT-LH-TIGHT'], sel);
+  for (const sel of ['.content p:is(.icon, .btn)', '.content :is(.icon, .btn)', '.content sup:is(.a, .b)', '.content:is(.a, .b) .icon']) assert.deepEqual(rules('css', `${sel} { line-height: 0 }`), [], sel);
   assert.deepEqual(rules('css', ':root { --title-top: 20vw; --text-measure: 60vw }'), []);
   const ranges = (t) => textFindings(t).filter((f) => f.rule === 'MT-RANGE').length;
   assert.equal(ranges('Call us on 555-1234.'), 0);

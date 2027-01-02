@@ -125,6 +125,8 @@ each change has a spec in [`specs/`](specs/).
   beside one of the same name.
 - `lint-css.js --diff` reports a class on any changed line of a list that runs
   over several lines, where it looked at the first line only (spec 0051).
+- A paragraph selector with `:is(.icon, .body)` is judged for each name in the
+  brackets, whatever their order (spec 0051).
 - These no longer block a correct page (spec 0051): tags in HTML comments, a
   `lang` that a template fills in, text on a stroke, a table column, a layer
   behind it or an inset shadow, a fixed box inside a transformed one, an icon

@@ -40,7 +40,8 @@ points was reproduced before it was fixed.
   measure (`--title-top`) and a telephone number (`Call 555-1234`) are no
   findings. What `:has()` and `:not()` hold does not say what is styled, and the
   words of a quoted attribute stay together. An attribute names a mark only when it
-  is `class`, `id`, `role`, `data-slot`, `data-part` or `data-component`.
+  is `class`, `id`, `role`, `data-slot`, `data-part` or `data-component`. Each
+  alternative of `:is()` and `:where()` is judged with the selector around it.
 - **FR13** A table column, a `::before` or `::after` behind the words and an inset
   shadow that fills its box are grounds. A layer with a `z-index` below 0 is not
   one when an element in the same stacking context paints over it. Where that ground is translucent, the mixture is judged by its
@@ -54,8 +55,9 @@ points was reproduced before it was fixed.
   reads the page.
 - **FR17** The linter reads a class call inside a `${...}` part of another
   or of a class attribute and judges it with the classes around it.
-  A finding about one class is on the line of that class, and `--diff` sees a
-  change on any line of a list.
+  A finding is on the line of its class, found by its place and not by its text.
+  One that also depends on the other classes, such as `mr-4` without `ml-4`, is
+  kept by `--diff` when any line of the list changed.
 
 VP2 of spec 0045 also covers the fixes and measurements in the report: no
 script is named, and an address has no query, sign-in details or folders.
