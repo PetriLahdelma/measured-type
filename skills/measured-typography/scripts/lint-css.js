@@ -884,8 +884,16 @@ function classTokens(expr) {
     const text = m[1] ?? m[2] ?? m[3] ?? '';
     if (m[3] !== undefined && text.includes('${')) {
       dynamic = true;
-      for (const p of text.matchAll(/\$\{[^}]*/g)) unread.push([m.index + 1 + p.index, m.index + 1 + p.index + p[0].length]);
-      const parts = text.split(/\$\{[^}]*\}/);
+      const parts = [];
+      let from = 0;
+      for (let at = text.indexOf('${'); at >= 0; at = text.indexOf('${', from)) {
+        // An object in the part has braces of its own; a part whose end is not found goes on to the end of the text.
+        const end = closing(text, at + 1);
+        parts.push(text.slice(from, at));
+        from = end < 0 ? text.length : end + 1;
+        unread.push([m.index + 1 + at, m.index + 1 + from]);
+      }
+      parts.push(text.slice(from));
       parts.forEach((part, i) => {
         const words = part.split(/\s+/);
         if (i > 0 && !/^\s/.test(part)) words.shift();

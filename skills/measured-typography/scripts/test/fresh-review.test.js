@@ -74,6 +74,7 @@ test('FR17 a call inside a ${...} part of a class list is read', () => {
   assert.deepEqual(rules('jsx', '<div className={cn(`static ${clsx("text-[5vw]")} p-4`)} />'), ['MT-ZOOM-VW']);
   assert.deepEqual(rules('jsx', '<div className={`static ${clsx("text-[5vw]")} p-4`} />'), ['MT-ZOOM-VW']);
   assert.deepEqual(rules('jsx', '<div className={cn(clsx("text-[5vw]"), "p-4")} />'), ['MT-ZOOM-VW'], 'read once');
+  assert.deepEqual(rules('jsx', '<p className={`a ${f({ b: 1 }) + clsx("text-[5vw]")} c`} />'), ['MT-ZOOM-VW'], 'after an object');
   // It is judged with the classes around it.
   for (const text of ['<p className={`a ${clsx("text-justify")} hyphens-auto`} />', '<p className={cn(`a ${clsx("uppercase")} tracking-wider`)} />', 'const a = cn(`a ${clsx("text-justify")}`, "hyphens-auto");']) assert.deepEqual(rules('jsx', text), [], text);
   assert.deepEqual(rules('jsx', '<p className={`a ${clsx("text-justify")} b`} />'), ['MT-JUSTIFY']);
