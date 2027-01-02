@@ -61,6 +61,9 @@ Nobody notices these one by one. Together they are why a page feels finished.
 Name the skill the first time. After that it loads on its own when you ask
 about how words and numbers sit on a page.
 
+Did it get your page wrong?
+[Report it](https://github.com/PetriLahdelma/measured-type/issues/new?template=1-wrong-result.yml).
+
 ## Without an agent
 
 One command opens a page, measures its type and writes a report in plain
