@@ -1,6 +1,6 @@
 {
   "name": "measured-type",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "private": true,
   "description": "Checks the type on a web page and writes a report in plain words. The agent skill lives in skills/measured-typography.",
   "license": "MIT",
