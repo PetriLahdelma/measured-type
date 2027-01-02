@@ -191,16 +191,36 @@ const READING_ELEMENT = /(^|[\s,>+~(])(body|p|li|dd|blockquote|article|main)\b/i
 const READING_WORD = /^(prose|contents?|posts?|blogpost|entry|entries|docs?|document|copy|reading)$/;
 const CONTROL_WORD = /^(button|btn|icon|badge|toggle|trigger|tooltip)$/;
 const nameWords = (name) => name.replace(/([a-z\d])([A-Z])/g, '$1-$2').toLowerCase().split(/[^a-z\d]+/).filter(Boolean);
+// A selector without what :not(), :has() and the :nth- pseudo-classes hold, which is not what is styled, and with
+// the spaces, commas and combinators of its attributes as _, so that it can be split at the others (spec 0051 FR12).
+function plain(sel) {
+  if (!/\[|:(?:not|has|nth-)/i.test(sel)) return sel;
+  let out = '';
+  let quote = '';
+  let attribute = false;
+  let depth = 0; // of the brackets left out
+  for (let i = 0; i < sel.length; i++) {
+    const c = sel[i];
+    if (c === '\\') { if (!depth) out += sel.slice(i, i + 2); i++; continue; }
+    if (quote) { if (c === quote) quote = ''; }
+    else if (c === '"' || c === "'") quote = c;
+    else if (c === '[') attribute = true;
+    else if (c === ']') attribute = false;
+    else if (c === '(' && !attribute && (depth || /:(?:not|has|nth-[a-z-]+)$/i.test(out.slice(-20)))) depth++;
+    else if (c === ')' && !attribute && depth) { depth--; continue; }
+    if (!depth) out += (quote || attribute) && /[\s,>+~]/.test(c) ? '_' : c;
+  }
+  return out;
+}
 const subjectOf = (part) => part.trim().split(/[\s>+~]+/).pop();
 // What is styled is the last name of each part: .content .icon is a mark, whatever it sits in (spec 0051 FR12).
-// What :not() leaves out is not what is styled.
-const isReading = (sel) => sel.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '').split(',').some((part) => !nameWords(subjectOf(part)).some((w) => CONTROL_WORD.test(w))
+const isReading = (sel) => plain(sel).split(',').some((part) => !nameWords(subjectOf(part)).some((w) => CONTROL_WORD.test(w))
   && (READING_ELEMENT.test(part) || part.split(/[\s>+~]+/).some((name) => {
     const words = nameWords(name);
     return words.some((w) => READING_WORD.test(w)) && !words.some((w) => CONTROL_WORD.test(w));
   })));
 // Every part ends in a note marker, whose line height is 0 so that it does not push lines apart.
-const isRaised = (sel) => sel.split(',').every((part) => /^(?:sup|sub)(?:[.:#[]|$)/i.test(subjectOf(part)));
+const isRaised = (sel) => plain(sel).split(',').every((part) => /^(?::(?:is|where)\()?(?:sup|sub)(?:[.:#[)]|$)/i.test(subjectOf(part)));
 // A selector whose subject (the last compound of any of its parts) is a paragraph-level reading element.
 const READING_LEAF = /(^|[\s>+~,])(p|li|dd|blockquote)([.:#[][^\s>+~,]*)?\s*(,|$)/i;
 const CONTAINER = /prose|article|main|content|container|wrap|page|body|doc|post|entry|column|(^|[\s,>+~(])p\b/i;
@@ -910,10 +930,11 @@ function lintTailwind(source, file, opts, out) {
       expr = source.slice(open + 1, end);
       if (/^\s*(["'])[^"'`]*\1\s*$/.test(expr) || /^\s*`[^`$]*`\s*$/.test(expr)) continue; // literal, read above
     }
-    handled.push([open, end]);
     const t = classTokens(expr);
+    const tag = tagBefore(m.index);
+    handled.push({ open, end, tag, unread: t.unread.map(([a, b]) => [open + 1 + a, open + 1 + b]) });
     dynamic ||= t.dynamic;
-    lists.push({ tag: tagBefore(m.index), raw: t.tokens, at: m.index });
+    lists.push({ tag, raw: t.tokens, at: m.index });
   }
   // 3. Svelte class:name={...} directives.
   for (const m of source.matchAll(/(?<![\w-])class:(?!list\b)([\w[\]().:/%#-]+?)(?==|\s|\/?>)/g)) {
@@ -931,8 +952,9 @@ function lintTailwind(source, file, opts, out) {
       while (unread.length && unread[0][1] <= open) unread.shift();
       if (!unread.length || unread[0][0] > open) continue;
     }
-    if (handled.some(([a, b]) => open > a && open < b)) continue;
-    const nested = open < read;
+    const attribute = handled.find((h) => open > h.open && open < h.end);
+    if (attribute && !attribute.unread.some(([a, b]) => open > a && open < b)) continue;
+    const nested = attribute || open < read;
     const end = nested ? open + closing(source.slice(open, open + 2000), 0) : closing(source, open);
     if (end <= open) continue;
     const t = classTokens(source.slice(open + 1, end));
@@ -942,7 +964,7 @@ function lintTailwind(source, file, opts, out) {
       unread = t.unread.map(([a, b]) => [open + 1 + a, open + 1 + b]);
     }
     dynamic ||= t.dynamic;
-    lists.push({ tag: '?', raw: t.tokens, at: m.index });
+    lists.push({ tag: attribute ? attribute.tag : '?', raw: t.tokens, at: m.index });
   }
   if (dynamic) opts.skipped?.push(`${path.basename(file)}: interpolated parts of class expressions (\${...} in template literals) are not read`);
   for (const l of lists) checkClasses(l.tag, l.raw, lineAt(l.at), file, opts, out);

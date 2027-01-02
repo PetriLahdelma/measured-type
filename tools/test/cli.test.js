@@ -13,7 +13,7 @@ const CLI = path.join(ROOT, 'tools', 'cli.js');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const PLAIN = require('../plain.js');
 const { html, summary } = require('../report.js');
-const { target, launch } = require('../cli.js');
+const { target, launch, pictures } = require('../cli.js');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-cli-'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -177,4 +177,14 @@ test('RB3 a page with a file that never arrives still gets its report and its pi
   assert.match(report, /still waiting for/);
   assert.equal(report.match(/data:image\/jpeg;base64,/g).length, 2);
   assert.match(run('page.html', '--patience', 'soon').stderr, /--patience needs a number of seconds/);
+});
+
+test('FR14 a page that never answers ends the wait for its pictures', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-loop-'));
+  const file = path.join(dir, 'a.html');
+  fs.writeFileSync(file, '<!doctype html><html lang="en"><title>t</title><p>x</p><script>addEventListener("load", () => setTimeout(() => { for (;;); }, 0))</script></html>');
+  const browser = await launch();
+  try {
+    await assert.rejects(pictures(browser, target(file), 1, 4), /never lets go of the page/);
+  } finally { await browser.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

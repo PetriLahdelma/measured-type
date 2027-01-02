@@ -129,8 +129,8 @@ each change has a spec in [`specs/`](specs/).
   inside reading text and a telephone number.
 - `MT-BOLD-SYNTH` and `MT-ITALIC-SYNTH` name the right one of several web fonts
   in a stack (spec 0050).
-- A page whose script never stops, and a click that leads to an error page, end
-  the audit with one line (spec 0051).
+- A page whose script never stops, whenever it starts, and a click that leads to
+  an error page end the audit with one line (spec 0051).
 - The `measured-type` command refuses a missing `--out` folder before it reads
   the page, and its report shortens every address in it (spec 0051).
 

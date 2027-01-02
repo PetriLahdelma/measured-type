@@ -71,6 +71,9 @@ test('FR4 a string ends where CSS ends it', () => {
 test('FR17 a call inside a ${...} part of a class list is read', () => {
   assert.deepEqual(rules('jsx', 'const a = cn(`static ${clsx("text-[5vw]")} p-4`);'), ['MT-ZOOM-VW']);
   assert.deepEqual(rules('jsx', 'const a = cn(clsx("text-[5vw]"), `a ${b} c`);'), ['MT-ZOOM-VW']);
+  assert.deepEqual(rules('jsx', '<div className={cn(`static ${clsx("text-[5vw]")} p-4`)} />'), ['MT-ZOOM-VW']);
+  assert.deepEqual(rules('jsx', '<div className={`static ${clsx("text-[5vw]")} p-4`} />'), ['MT-ZOOM-VW']);
+  assert.deepEqual(rules('jsx', '<div className={cn(clsx("text-[5vw]"), "p-4")} />'), ['MT-ZOOM-VW'], 'read once');
 });
 
 test('FR5 input whose reading grew with its square or faster is read in time', () => {
@@ -82,6 +85,8 @@ test('FR5 input whose reading grew with its square or faster is read in time', (
     ['jsx', `const a = ${'cn(`${'.repeat(10000)}"p"${'}`)'.repeat(10000)}`],
     ['html', `<html lang="en">${'="<style'.repeat(20000)}${"='a".repeat(20000)}`],
     ['jsx', `const a = ${'cn('.repeat(20000)}"p"${')'.repeat(20000)}`],
+    ['css', `${'.a[b="c d"]:not(:has('.repeat(10000)}{line-height:1}`],
+    ['jsx', `<a className={${'cn(`${'.repeat(5000)}"p"${'}`)'.repeat(5000)}}>`],
     ['html', `<p>1" ${'".'.repeat(50000)}</p>`],
     ['html', `<html lang="en"><link${' rel=a'.repeat(20000)}>`],
   ];
@@ -147,6 +152,9 @@ test('FR12 a mark inside reading text, a box named after text and a telephone nu
   assert.deepEqual(rules('css', '.content .icon { line-height: 1 } .docs .btn { font-size: 12px; line-height: 1 }'), []);
   assert.deepEqual(rules('css', '.content .icon p { line-height: 1 }'), ['MT-LH-TIGHT']);
   assert.deepEqual(rules('css', '.content p:not(.icon) { line-height: 1 }'), ['MT-LH-TIGHT']);
+  for (const sel of ['.content p:has(.icon)', '.content p:has(> a:not(:is(.btn, .icon)))']) assert.deepEqual(rules('css', `${sel} { font-size: 12px; line-height: 1 }`).sort(), ['MT-FONT-PX', 'MT-LH-TIGHT'], sel);
+  for (const sel of ['.content sup[aria-label="Note 1"]', ".content sup[aria-label='a, b > c']", '.content sup:not(.a, .b)', '.content :is(sup, sub)', '.content .icon:nth-child(2n + 1)', '.content .icon[aria-label="a b"]']) assert.deepEqual(rules('css', `${sel} { line-height: 0 }`), [], sel);
+  assert.deepEqual(rules('css', '.content p[aria-label="a b"] { line-height: 1 }'), ['MT-LH-TIGHT']);
   assert.deepEqual(rules('css', ':root { --title-top: 20vw; --text-measure: 60vw }'), []);
   const ranges = (t) => textFindings(t).filter((f) => f.rule === 'MT-RANGE').length;
   assert.equal(ranges('Call us on 555-1234.'), 0);
@@ -165,6 +173,10 @@ test('FR13 a column, a layer behind a label and an inset shadow are grounds', as
   assert.deepEqual((await pale(label, own('#222', ''))).at, []);
   assert.equal((await pale(label, own('#fff', ''))).at.length, 1);
   assert.deepEqual((await pale(label, own('#fff', 'isolation: isolate'))).at, []);
+  // A ground that lets the layer through hides nothing: the mixture is measured.
+  const veil = (c) => `.a { isolation: isolate; background: #fff; padding: 1rem } .b { position: relative; padding: 12px; background: rgba(255, 255, 255, .1); color: ${c} } .b::before { content: ""; position: absolute; inset: 0; z-index: -1; background: #000 }`;
+  assert.equal((await pale('<div class="a"><p class="b">Label</p></div>', veil('#444'))).at.length, 1);
+  assert.deepEqual((await pale('<div class="a"><p class="b">Label</p></div>', veil('#fff'))).at, []);
 });
 
 test('FR14 a script that never lets go of the page ends the audit', async () => {
@@ -175,6 +187,10 @@ test('FR14 a script that never lets go of the page ends the audit', async () => 
     const g = write('html', doc('<button onclick="for (;;);">x</button>'));
     await assert.rejects(audit(g, { browser: own, patience: 1, click: ['button'] }), /never lets go of the page/);
     assert.equal(own.contexts().length, 0, 'the page that failed is closed');
+    // Loops only once the audit is at work on the page: at the first style the audit adds for a check.
+    const late = write('html', doc('<h1>Title</h1><p>Some text to read.</p>', '', '<script>new MutationObserver((l) => { if (l.some((m) => [...m.addedNodes].some((x) => x.tagName === "SCRIPT"))) setTimeout(() => { for (;;); }, 0); }).observe(document.documentElement, { childList: true, subtree: true })</script>'));
+    await assert.rejects(audit(late, { browser: own, patience: 1, answer: 4 }), /never lets go of the page/);
+    assert.equal(own.contexts().length, 0, 'every page is closed after a late loop');
   } finally { await own.close(); }
 });
 

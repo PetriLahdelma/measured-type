@@ -552,15 +552,16 @@ function pageHelpers() {
     // Spec 0051 FR13: with `text`, also a layer under the content (z-index below 0) that holds that element's words.
     pseudoLayers(el, text) {
       const out = [];
-      let buried; // whether a layer below 0 has the ground of the element, or of one around it, over it
+      let over; // what lies over a layer below 0: see buried()
       const w = el.offsetWidth;
       const h = el.offsetHeight;
       for (const which of ['::after', '::before']) {
         const ps = getComputedStyle(el, which);
         if (ps.content === 'none' || ps.content === 'normal' || !/absolute|fixed/.test(ps.position)) continue;
-        if (parseInt(ps.zIndex, 10) < 0 && (buried ??= window.__mt.buried(el))) continue;
+        const under = parseInt(ps.zIndex, 10) < 0;
+        if (under && (over ??= window.__mt.buried(el)) === 'whole') continue;
         if (!(parseFloat(ps.width) >= w - 1 && parseFloat(ps.height) >= h - 1)) {
-          if (!text || !(parseInt(ps.zIndex, 10) < 0) || ps.position !== 'absolute' || ps.transform !== 'none' || getComputedStyle(el).position === 'static') continue;
+          if (!text || !under || ps.position !== 'absolute' || ps.transform !== 'none' || getComputedStyle(el).position === 'static') continue;
           const at = el.getBoundingClientRect();
           const [left, top] = [at.left + el.clientLeft + parseFloat(ps.left), at.top + el.clientTop + parseFloat(ps.top)];
           const words = window.__mt.wordBoxes(text);
@@ -568,23 +569,27 @@ function pageHelpers() {
         }
         if (ps.backgroundImage !== 'none') { out.push({ image: true }); continue; }
         const bg = window.__mt.rgba(ps.backgroundColor);
-        if (bg && !/, 0\)$/.test(bg)) out.push({ bg });
+        // Under a ground that lets it through, its colour is a mixture: judged by its pixels, as a picture is.
+        if (bg && !/, 0\)$/.test(bg)) out.push(under && over === 'part' ? { image: true } : { bg });
       }
       return out;
     },
     // A layer with a z-index below 0 is painted first in the nearest stacking context: over the ground of the
-    // element that makes one, and under the ground of every element inside it.
+    // element that makes one, and under the ground of every element inside it: 'whole' when such a ground hides
+    // it, 'part' when one lets it through, 'none' otherwise.
     buried(el) {
+      let over = 'none';
       for (let p = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
         const s = getComputedStyle(p);
         if (/fixed|sticky/.test(s.position) || (s.zIndex !== 'auto' && (s.position !== 'static' || /flex|grid/.test(p.parentElement ? getComputedStyle(p.parentElement).display : '')))
           || parseFloat(s.opacity) < 1 || s.isolation === 'isolate' || s.mixBlendMode !== 'normal' || s.contentVisibility === 'auto' || /paint|layout|strict|content/.test(s.contain)
           || /z-index|opacity|transform|translate|rotate|scale|perspective|filter|isolation|mix-blend|clip-path|mask/.test(s.willChange)
-          || [s.transform, s.translate, s.rotate, s.scale, s.perspective, s.filter, s.backdropFilter, s.clipPath, s.maskImage].some((v) => v && v !== 'none')) return false;
+          || [s.transform, s.translate, s.rotate, s.scale, s.perspective, s.filter, s.backdropFilter, s.clipPath, s.maskImage].some((v) => v && v !== 'none')) return over;
         const bg = window.__mt.rgba(s.backgroundColor);
-        if (s.backgroundImage !== 'none' || (bg && !/, 0\)$/.test(bg))) return true;
+        if (s.backgroundImage !== 'none' || (bg && /, 1\)$/.test(bg))) return 'whole';
+        if (bg && !/, 0\)$/.test(bg)) over = 'part';
       }
-      return false;
+      return over;
     },
     canvas() {
       const probe = document.createElement('div');
@@ -1839,6 +1844,21 @@ async function audit(target, opts = {}) {
     const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`${url} runs a script that never lets go of the page: nothing was audited`)), ms); });
     return Promise.race([work, late]).finally(() => clearTimeout(timer));
   };
+  // A script can start to loop at any time, so every open page is asked now and then whether it still answers.
+  const limit = (opts.answer ?? 120) * 1000;
+  const live = new Map(); // the open pages, each with the timer of its next question
+  let stopped = false;
+  let giveUp;
+  const hung = new Promise((_, no) => { giveUp = no; });
+  hung.catch(() => {});
+  const watch = (page) => {
+    const ask = () => answered(page.evaluate(() => 0), limit).catch((err) => { if (/never lets go/.test(err.message)) giveUp(err); })
+      .then(() => { if (live.has(page)) live.set(page, setTimeout(ask, limit / 8).unref()); });
+    live.set(page, setTimeout(ask, limit / 8).unref());
+    page.on('close', () => { clearTimeout(live.get(page)); live.delete(page); });
+  };
+  // A page that never yields may not answer when it is closed either.
+  const within = (work, ms) => Promise.race([work.catch(() => {}), new Promise((r) => { setTimeout(r, ms).unref(); })]);
   const load = async (width, extraCss, { height = 900, colorScheme, noFonts } = {}) => {
     const strict = firstPage;
     firstPage = false;
@@ -1846,11 +1866,12 @@ async function audit(target, opts = {}) {
     // which a strict Content-Security-Policy blocks. Bypassing it changes nothing the reader sees.
     // Every page the audit opens comes through here, each in its own context.
     const page = await browser.newPage({ viewport: { width, height }, bypassCSP: true, ...(colorScheme ? { colorScheme } : {}), ...(storageState ? { storageState } : {}) });
+    watch(page);
     try {
+      if (stopped) throw new Error('the audit has ended');
       return await fill(page, { width, extraCss, noFonts, strict });
     } catch (err) {
-      // A browser that the caller lent stays open, without the page that failed; a page that never yields may not answer.
-      await Promise.race([page.close().catch(() => {}), new Promise((r) => { setTimeout(r, 3000).unref(); })]);
+      await within(page.close(), 3000); // a browser that the caller lent stays open, without the page that failed
       throw err;
     }
   };
@@ -1914,7 +1935,7 @@ async function audit(target, opts = {}) {
     return page;
   };
 
-  try {
+  const checks = async () => {
     // ---- desktop: measure, size floor, justify, contrast, size count, runts, fonts
     plan.push([1280, null, { colorScheme: 'dark' }], [640, null, { height: 450 }], [1280], [320], [375], [768], [256, null, { height: 180 }]);
     const page = await open(1280);
@@ -2462,13 +2483,18 @@ async function audit(target, opts = {}) {
       }
     });
     if (unmatched) notVerified.add(`zoom growth of ${unmatched} text element${unmatched === 1 ? '' : 's'} the page shows only at some widths`);
+  };
+  try {
+    await Promise.race([checks(), hung]);
   } catch (err) {
     // Spec 0047 RB2: the page went to another address in the middle of a check.
     if (left || MOVED.test(err.message)) throw new Error(`${url} reloaded or went to another address while it was being checked: nothing was audited`);
     throw err;
   } finally {
     plan.length = 0;
-    await Promise.all(ready.map(({ page }) => page.then((p) => p.close()).catch(() => {})));
+    stopped = true;
+    const closed = [...live.keys()].map((page) => within(page.close(), 3000));
+    await Promise.all([...closed, ...ready.map(({ page }) => within(page.then((p) => p.close()), 3000))]);
     if (own) await browser.close();
   }
 

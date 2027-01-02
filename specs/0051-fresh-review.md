@@ -38,17 +38,21 @@ points was reproduced before it was fixed.
   scrolls with the page and is looked up where it is.
 - **FR12** A mark inside reading text (`.content .icon`), a token for a place or a
   measure (`--title-top`) and a telephone number (`Call 555-1234`) are no
-  findings.
+  findings. What `:has()` and `:not()` hold does not say what is styled, and the
+  words of a quoted attribute stay together.
 - **FR13** A table column, a `::before` or `::after` behind the words and an inset
   shadow that fills its box are grounds. A layer with a `z-index` below 0 is not
-  one when an element in the same stacking context paints over it.
-- **FR14** A page whose script never stops, from the start or after a `--click`,
-  ends the audit with one line and exit code 2, and its page is closed.
+  one when an element in the same stacking context paints over it. Where that ground is translucent, the mixture is judged by its
+  pixels.
+- **FR14** A page whose script never stops, from the start, after a `--click` or
+  at any later time, ends the audit or the command with one line and exit code 2
+  once it has not answered for two minutes, and every page is closed.
 - **FR15** `--lite` reads a stylesheet whose address has no quotes, skips one in a
   comment and passes on what the linter could not check.
 - **FR16** The command refuses a report in a folder that is not there before it
   reads the page.
-- **FR17** The linter reads a class call inside a `${...}` part of another.
+- **FR17** The linter reads a class call inside a `${...}` part of another
+  or of a class attribute.
 
 VP2 of spec 0045 also covers the fixes and measurements in the report: no
 script is named, and an address has no query, sign-in details or folders.

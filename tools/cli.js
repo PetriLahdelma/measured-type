@@ -60,7 +60,14 @@ function checkOut(out) {
   }
 }
 
-async function pictures(browser, url, patience) {
+// Spec 0051 FR14: a page that stops answering after the audit ends the wait for its pictures as well.
+async function pictures(browser, url, patience, limit = 120) {
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`${url} runs a script that never lets go of the page: no report was written`)), (patience + limit) * 1000); });
+  return Promise.race([take(browser, url, patience), late]).finally(() => clearTimeout(timer));
+}
+
+function take(browser, url, patience) {
   return Promise.all([[1280, 900], [375, 800]].map(async ([width, height]) => { // both at once, so that they wait no longer than the audit (RB3)
     let shot;
     const page = await browser.newPage({ viewport: { width, height } });
@@ -124,4 +131,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { target, source, launch, checkOut };
+module.exports = { target, source, launch, checkOut, pictures };
