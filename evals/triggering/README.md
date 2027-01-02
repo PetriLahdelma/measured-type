@@ -147,4 +147,6 @@ three runs per prompt, one afternoon, no control for Sonnet on the eval set
 or for anyone on `trigger-holdout-2.json`, and only this skill and Claude
 Code's built-in skills offered. Files: `results/2026-11-05-session-*.json`
 (plain words) and `results/2026-11-05-control-*.json` (the measured wording,
-same day).
+same day). On 2 January 2027 the folder part of `descriptionFile` was cut from the
+three control files, because it named a person’s computer. Nothing else in them
+changed.

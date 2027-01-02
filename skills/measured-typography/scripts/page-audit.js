@@ -42,11 +42,16 @@ const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { measureLines, leadingFloor } = require('./measure-line.js');
-const { toMarkdown, lint, verdictOf, textFindings, isLanguageTag, languageTagFix, blocksZoom } = require('./lint-css.js');
+const { toMarkdown, lint, verdictOf, textFindings, isLanguageTag, languageTagFix, blocksZoom, linkedSheets, ICON_FONT } = require('./lint-css.js');
 const { apcaLc } = require('./apca.js');
 const { nearestPassing } = require('./contrast-fix.js');
 
 const ORDER = { HIGH: 0, MEDIUM: 1, LOW: 2 };
+// Spec 0050 PA6: typefaces that come with an operating system or an office suite. A page that names one
+// without loading it is right; the machine that runs the audit may not have it.
+const SYSTEM_FACE = /^(arial|arial (narrow|black|nova)|helvetica|helvetica neue|times|times new roman|georgia|verdana|tahoma|trebuchet ms|courier|courier new|segoe ui|segoe ui variable( text| display)?|calibri|cambria|candara|consolas|constantia|corbel|aptos|palatino|palatino linotype|book antiqua|garamond|gill sans|gill sans mt|optima|futura|avenir|avenir next|baskerville|didot|bodoni mt|hoefler text|charter|bitstream charter|iowan old style|athelas|seravek|menlo|monaco|sf pro|sf pro text|sf pro display|sf mono|san francisco|new york|lucida (grande|sans|sans unicode|console)|geneva|impact|comic sans ms|century gothic|franklin gothic medium|rockwell|sitka( text)?|bahnschrift|pingfang (sc|tc|hk)|hiragino .+|microsoft (yahei|jhenghei)|meiryo|yu (gothic|mincho)|ms p?(gothic|mincho)|simsun|simhei|malgun gothic|apple sd gothic neo|nimbus (sans|roman).*|dejavu .+|liberation .+|cantarell)$/i;
+// Two numbers as a range, or the one number when they are the same.
+const span = (lo, hi) => (lo === hi ? `${lo}` : `${lo}–${hi}`);
 const GENERIC = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-serif|ui-sans-serif|ui-monospace|ui-rounded|emoji|math|fangsong|-apple-system|blinkmacsystemfont)$/i;
 
 // ---------- in-page helpers (serialized into the page) ----------
@@ -84,8 +89,35 @@ function pageHelpers() {
         if (window.__mt.clippedAway(s)) return false;
         const r = p.getBoundingClientRect();
         if (r.width <= 1 && r.height <= 1 && /hidden|clip/.test(s.overflow)) return false;
+        if (cs.textIndent !== '0px' && window.__mt.indentedAway(s, r, el)) return false; // a child may set the indent back to 0
       }
       return true;
+    },
+    // Spec 0050 PA1: text-indent that pushes the words out of a box that hides them, so that only the box's
+    // picture shows. A percentage is read against the box; the words start past its edge or far to its left.
+    indentedAway(s, box, el) {
+      const { width } = box;
+      if (s.textIndent === '0px') return false;
+      let indent = 0;
+      for (const m of s.textIndent.matchAll(/([+-]?)\s*(\d*\.?\d+)(px|%)/g)) indent += (m[1] === '-' ? -1 : 1) * (m[3] === '%' ? (m[2] / 100) * width : Number(m[2]));
+      if (indent > -999 && (!/hidden|clip/.test(s.overflowX) || Math.abs(indent) < width - 1)) return false;
+      // The indent moves the first line only: a second one is in the box, where it can be read.
+      // All the words in its lines, those in a span or a link too; or, without any, the words of the blocks in it.
+      const all = [];
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      while (walk.nextNode()) if (walk.currentNode.data.trim()) all.push(walk.currentNode);
+      const inLine = all.filter((n) => {
+        let p = n.parentElement;
+        while (p !== el && getComputedStyle(p).display === 'inline') p = p.parentElement;
+        return p === el;
+      });
+      const texts = inLine.length ? inLine : all;
+      const words = texts.flatMap((n) => {
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        return [...range.getClientRects()].filter((r) => r.width > 0);
+      });
+      return words.every((r) => r.right <= box.left + 1 || r.left >= box.right - 1);
     },
     // clip-path: inset(50%) or more, or a clip: rect() of zero area, leaves nothing of the box on screen
     // (the screen-reader-only patterns, spec 0024 V1).
@@ -112,10 +144,32 @@ function pageHelpers() {
         || [...ancestors(el)].some((a) => /cookie|consent|gdpr/i.test(`${a.id} ${typeof a.className === 'string' ? a.className : ''}`));
       function* ancestors(n) { for (let p = n; p && p !== document.body; p = p.parentElement) yield p; }
     },
+    // Spec 0050 PA7: what a block says itself, without the lists, tables and code inside it, and how much
+    // of that is links. An entry in a table of contents is a label, however many entries hang below it.
+    ownText(el) {
+      let all = 0;
+      let linked = 0;
+      const walk = (node, inLink) => {
+        for (const n of node.childNodes) {
+          if (n.nodeType === 3) {
+            const length = n.textContent.replace(/\s+/g, ' ').length;
+            all += length;
+            if (inLink) linked += length;
+          } else if (n.nodeType === 1 && !/^(UL|OL|DL|TABLE|PRE|SCRIPT|STYLE|TEMPLATE)$/.test(n.tagName)) walk(n, inLink || n.tagName === 'A');
+        }
+      };
+      walk(el, false);
+      return { all, linked };
+    },
+    running(el) {
+      if (el.closest('nav, [role=navigation], [role=menu], [role=menubar], [role=doc-toc]')) return false;
+      const { all, linked } = window.__mt.ownText(el);
+      return all >= 100 && !(el.tagName === 'LI' && linked > 0.8 * all);
+    },
     reading() {
       return [...document.querySelectorAll('p, li, dd, figcaption, blockquote')]
         .filter((el) => !(el.tagName === 'BLOCKQUOTE' && el.querySelector('p')))
-        .filter((el) => window.__mt.visible(el) && el.textContent.trim().length >= 100);
+        .filter((el) => el.textContent.trim().length >= 100 && window.__mt.visible(el) && window.__mt.running(el));
     },
     // Any colour the browser computes (oklch, lab, color()) as rgba(), via a 1x1 canvas; null if unreadable.
     rgba(str) {
@@ -145,6 +199,8 @@ function pageHelpers() {
       return letters ? (el.textContent.match(re) || []).length / letters : 0;
     },
     cjk(el) { return window.__mt.share(el, /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu) > 0.5; },
+    // Spec 0050 PA9: Arabic script is justified by stretching words, never by hyphens.
+    arabic(el) { return window.__mt.share(el, /\p{Script=Arabic}/gu) > 0.5; },
     latin(el) { return window.__mt.share(el, /\p{Script=Latin}/gu) > 0.5; },
     // Text colours and their grounds for the contrast check. Disabled controls are exempt (WCAG 1.4.3).
     // Opacity below the first painted ground fades the text alone; opacity at or above it fades the
@@ -161,7 +217,18 @@ function pageHelpers() {
       const shown = [...mt.textElements().map((el) => ({ el })), ...mt.fieldText()];
       document.querySelectorAll('[data-mt-pic]').forEach((el) => el.removeAttribute('data-mt-pic'));
       const pictures = mt.pictureElements();
+      mt.drawings = new Map();
       mt.painters = null; // spec 0047 SP3: found again for each pass
+      // Spec 0051 FR7: the same element is found again in another load by its name, its first words, what
+      // it is in and its turn among those alike; a path can stand for many elements, and a load can leave some out.
+      const turn = new Map();
+      const keys = new Map();
+      for (const e of document.querySelectorAll('*')) {
+        const words = [...e.childNodes].find((n) => n.nodeType === 3 && n.data.trim());
+        const name = [e.parentElement?.closest('[id]')?.id, e.parentElement?.getAttribute('class'), e.tagName, e.getAttribute('class'), e.id, e.getAttribute('name'), words && words.data.trim().slice(0, 40)].join('|');
+        turn.set(name, (turn.get(name) || 0) + 1);
+        keys.set(e, `${name}#${turn.get(name)}`);
+      }
       const samples = shown.filter(({ el }) => !mt.inactive(el) && !mt.separator(el)).map(({ el, placeholder }, i) => {
         const cs = getComputedStyle(el, placeholder ? '::placeholder' : null);
         // Spec 0046 AX4: a label in a drawing takes its colour from fill, and its size from the drawing's scale.
@@ -201,12 +268,19 @@ function pageHelpers() {
             // Spec 0029 U7: a ::after or ::before layer that covers its element paints between the element's
             // background and its content; elementsFromPoint never returns it, so it is read here.
             let covered = false;
-            for (const layer of mt.pseudoLayers(s)) {
+            for (const layer of mt.pseudoLayers(s, el)) {
               if (layer.image) { image = true; host = s; covered = true; break; }
               grounds.push(layer.bg);
               if (/, 1\)$/.test(layer.bg)) { covered = true; break; }
             }
             if (covered) break;
+            // Spec 0051 FR13: an inset shadow as wide as half the box paints all of it, over its ground.
+            const inset = /^((?:rgba?|color|oklch|oklab|lab|lch)\([^)]*\)) 0px 0px [\d.]+px ([\d.]+)px inset$/.exec(st.boxShadow);
+            if (inset && parseFloat(inset[2]) >= Math.min(s.offsetWidth, s.offsetHeight) / 2) {
+              const shadow = mt.rgba(inset[1]);
+              if (shadow) grounds.push(shadow);
+              if (shadow && /, 1\)$/.test(shadow)) break;
+            }
             // Spec 0042 PC5: an img, video, canvas or drawing behind the text is a picture as well.
             if (st.backgroundImage !== 'none' || mt.picture(s, el) || (drawn && mt.shape(s))) { image = true; host = s; break; }
             const bg = mt.rgba(st.backgroundColor);
@@ -249,15 +323,16 @@ function pageHelpers() {
         if (drawn) fade *= parseFloat(cs.fillOpacity);
         const fg = filled ? null : mt.rgba(ink);
         const color = fg && fg.replace(/, ([\d.]+)\)$/, (m, a) => `, ${+(parseFloat(a) * fade).toFixed(3)})`);
-        return { i, filled, video, fadedPicture, path: mt.path(el) + (placeholder ? '::placeholder' : ''), color, rawColor: ink, drawn, faded: fade < 1 ? +fade.toFixed(2) : null, grounds, image, fadedGround, hidden: fade === 0, size: parseFloat(cs.fontSize) * (drawn ? mt.drawnScale(el) : 1), weight: parseInt(cs.fontWeight, 10) };
+        return { i, key: keys.get(el) + (placeholder ? '::placeholder' : ''), filled, video, fadedPicture, path: mt.path(el) + (placeholder ? '::placeholder' : ''), color, rawColor: ink, drawn, faded: fade < 1 ? +fade.toFixed(2) : null, grounds, image, fadedGround, hidden: fade === 0, size: parseFloat(cs.fontSize) * (drawn ? mt.drawnScale(el) : 1), weight: parseInt(cs.fontWeight, 10) };
       });
       probe.remove();
-      window.scrollTo(0, startY);
+      window.scrollTo({ top: startY, behavior: 'instant' });
       return samples;
     },
     // Spec 0046 AX5: a control that is switched off, and its label, need no contrast (WCAG 1.4.3).
     inactive(el) {
-      if (el.closest(':disabled, [aria-disabled="true"]')) return true;
+      // A disabled fieldset holds running text too, which is no control (spec 0051 FR9).
+      if (el.closest(':disabled:not(fieldset), fieldset:disabled > legend, [aria-disabled="true"]')) return true;
       const label = el.closest('label');
       return Boolean(label && label.control && label.control.matches(':disabled, [aria-disabled="true"]'));
     },
@@ -269,12 +344,34 @@ function pageHelpers() {
     },
     // Spec 0046 AX4: a painted shape of a drawing, such as the bar under its own label.
     shape(s) {
-      return Boolean(s.ownerSVGElement) && /^(rect|circle|ellipse|path|polygon|image|use)$/.test(s.tagName) && getComputedStyle(s).fill !== 'none';
+      if (!s.ownerSVGElement || !/^(rect|circle|ellipse|path|polygon|polyline|line|image|use)$/.test(s.tagName)) return false;
+      const cs = getComputedStyle(s);
+      return (cs.fill !== 'none' && s.tagName !== 'line') || (cs.stroke !== 'none' && parseFloat(cs.strokeWidth) > 0);
+    },
+    // The box of a shape with its stroke, which getBoundingClientRect leaves out (spec 0051 FR10).
+    inkBox(s) {
+      const r = s.getBoundingClientRect();
+      if (!s.ownerSVGElement) return r;
+      const cs = getComputedStyle(s);
+      const by = cs.stroke === 'none' ? 0 : (parseFloat(cs.strokeWidth) / 2) * window.__mt.drawnScale(s);
+      return { left: r.left - by, right: r.right + by, top: r.top - by, bottom: r.bottom + by };
     },
     shapesOf(el) {
       let root = el.ownerSVGElement;
       while (root && root.ownerSVGElement) root = root.ownerSVGElement;
-      return root ? [...root.querySelectorAll('rect, circle, ellipse, path, polygon, image, use')].filter((s) => window.__mt.shape(s)) : [];
+      if (!root) return [];
+      // The shapes of a drawing and their places in it are read once for a pass, not once for each label.
+      const mt = window.__mt;
+      const at = root.getBoundingClientRect();
+      if (!mt.drawings.has(root)) {
+        mt.drawings.set(root, [...root.querySelectorAll('*')].filter((s) => mt.shape(s)).map((s) => {
+          const r = mt.inkBox(s);
+          return [s, r.left - at.left, r.top - at.top, r.right - at.left, r.bottom - at.top];
+        }));
+      }
+      const box = el.getBoundingClientRect();
+      const [left, top, right, bottom] = [box.left - at.left, box.top - at.top, box.right - at.left, box.bottom - at.top];
+      return mt.drawings.get(root).filter(([, l, t, r, b]) => l < right && r > left && t < bottom && b > top).map(([s]) => s);
     },
     drawnScale(el) {
       const m = el.getScreenCTM && el.getScreenCTM();
@@ -339,17 +436,17 @@ function pageHelpers() {
       const mt = window.__mt;
       const meet = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
       const box = el.getBoundingClientRect();
-      const near = pictures.filter((p) => p !== el && !p.contains(el) && !el.contains(p) && meet(p.getBoundingClientRect(), box));
+      const near = pictures.filter((p) => p !== el && !p.contains(el) && !el.contains(p) && meet(mt.inkBox(p), box));
       if (!near.length) return null;
       const count = mt.wordBoxes(el).length;
       for (const p of near) {
         for (let k = 0; k < count; k++) {
-          let [a, b] = [mt.wordBoxes(el)[k].rect, p.getBoundingClientRect()];
+          let [a, b] = [mt.wordBoxes(el)[k].rect, mt.inkBox(p)];
           if (!meet(a, b)) continue;
           const mid = () => (Math.max(a.top, b.top) + Math.min(a.bottom, b.bottom)) / 2;
           if (mid() < 0 || mid() > innerHeight) {
             window.scrollBy({ top: mid() - innerHeight / 2, behavior: 'instant' });
-            [a, b] = [mt.wordBoxes(el)[k].rect, p.getBoundingClientRect()];
+            [a, b] = [mt.wordBoxes(el)[k].rect, mt.inkBox(p)];
           }
           const stack = document.elementsFromPoint((Math.max(a.left, b.left) + Math.min(a.right, b.right)) / 2, mid());
           const at = stack.findIndex((s) => s === el || el.contains(s));
@@ -375,7 +472,7 @@ function pageHelpers() {
       const y = box.top + box.height / 2;
       if (y < 0 || y > innerHeight) {
         if (retried) return null;
-        window.scrollBy(0, y - innerHeight / 2);
+        window.scrollBy({ top: y - innerHeight / 2, behavior: 'instant' }); // spec 0051 FR2
         return window.__mt.stackUnder(el, true);
       }
       const x = box.left + Math.min(box.width / 2, 8);
@@ -391,6 +488,10 @@ function pageHelpers() {
         const under = below.findIndex((s) => s.contains(p));
         if (under > 0) below.splice(under, 0, p);
       }
+      // Spec 0051 FR13: nor a column, whose ground shows under its cells and over the table's.
+      const table = el.closest('td, th')?.closest('table');
+      const over = table ? below.indexOf(table) : -1;
+      if (over > 0) below.splice(over, 0, ...[...table.querySelectorAll('col, colgroup')].filter((c) => c.closest('table') === table && window.__mt.holds(c, x, y)).reverse());
       return below;
     },
     // Spec 0047 SP3: hit testing a long page takes over a millisecond for each text element. Where nothing
@@ -421,10 +522,14 @@ function pageHelpers() {
       const mt = window.__mt;
       const out = { reordered: false, fixed: [], sticky: [], bands: new Map() };
       const pinned = new Map();
+      const holders = new Set(); // elements that carry their fixed boxes along when the page scrolls (spec 0051 FR11)
       for (const el of document.body.querySelectorAll('*')) {
         const s = getComputedStyle(el);
         if (parseInt(s.zIndex, 10) < 0) out.reordered = true;
-        const pin = s.position === 'sticky' ? 'sticky' : pinned.get(el.parentElement) || (s.position === 'fixed' ? 'fixed' : null);
+        const held = holders.has(el.parentElement);
+        if (held || s.transform !== 'none' || s.translate !== 'none' || s.rotate !== 'none' || s.scale !== 'none' || s.perspective !== 'none' || s.filter !== 'none' || (s.backdropFilter || 'none') !== 'none'
+          || /transform|translate|rotate|scale|perspective|filter|contain/.test(s.willChange) || /paint|layout|strict|content/.test(s.contain) || s.contentVisibility === 'auto' || (s.containerType || 'normal') !== 'normal') holders.add(el);
+        const pin = s.position === 'sticky' ? 'sticky' : pinned.get(el.parentElement) || (s.position === 'fixed' ? (held ? 'sticky' : 'fixed') : null);
         if (pin) pinned.set(el, pin);
         const bg = s.backgroundColor;
         const paints = s.backgroundImage !== 'none' || (bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent')
@@ -444,19 +549,47 @@ function pageHelpers() {
     },
     // Spec 0029 U7: the ::after and ::before layers of an element that cover its box, as painted grounds
     // ({ bg } or { image: true }), topmost first.
-    pseudoLayers(el) {
+    // Spec 0051 FR13: with `text`, also a layer under the content (z-index below 0) that holds that element's words.
+    pseudoLayers(el, text) {
       const out = [];
+      let over; // what lies over a layer below 0: see buried()
       const w = el.offsetWidth;
       const h = el.offsetHeight;
       for (const which of ['::after', '::before']) {
         const ps = getComputedStyle(el, which);
         if (ps.content === 'none' || ps.content === 'normal' || !/absolute|fixed/.test(ps.position)) continue;
-        if (!(parseFloat(ps.width) >= w - 1 && parseFloat(ps.height) >= h - 1)) continue;
+        const under = parseInt(ps.zIndex, 10) < 0;
+        if (under && (over ??= window.__mt.buried(el)) === 'whole') continue;
+        if (!(parseFloat(ps.width) >= w - 1 && parseFloat(ps.height) >= h - 1)) {
+          if (!text || !under || ps.position !== 'absolute' || ps.transform !== 'none' || getComputedStyle(el).position === 'static') continue;
+          const at = el.getBoundingClientRect();
+          const [left, top] = [at.left + el.clientLeft + parseFloat(ps.left), at.top + el.clientTop + parseFloat(ps.top)];
+          const words = window.__mt.wordBoxes(text);
+          if (!words.length || !words.every(({ rect: r }) => r.left >= left - 1 && r.right <= left + parseFloat(ps.width) + 1 && r.top >= top - 1 && r.bottom <= top + parseFloat(ps.height) + 1)) continue;
+        }
         if (ps.backgroundImage !== 'none') { out.push({ image: true }); continue; }
         const bg = window.__mt.rgba(ps.backgroundColor);
-        if (bg && !/, 0\)$/.test(bg)) out.push({ bg });
+        // Under a ground that lets it through, its colour is a mixture: judged by its pixels, as a picture is.
+        if (bg && !/, 0\)$/.test(bg)) out.push(under && over === 'part' ? { image: true } : { bg });
       }
       return out;
+    },
+    // A layer with a z-index below 0 is painted first in the nearest stacking context: over the ground of the
+    // element that makes one, and under the ground of every element inside it: 'whole' when such a ground hides
+    // it, 'part' when one lets it through, 'none' otherwise.
+    buried(el) {
+      let over = 'none';
+      for (let p = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+        const s = getComputedStyle(p);
+        if (/fixed|sticky/.test(s.position) || (s.zIndex !== 'auto' && (s.position !== 'static' || /flex|grid/.test(p.parentElement ? getComputedStyle(p.parentElement).display : '')))
+          || parseFloat(s.opacity) < 1 || s.isolation === 'isolate' || s.mixBlendMode !== 'normal' || s.contentVisibility === 'auto' || /paint|layout|strict|content/.test(s.contain)
+          || /z-index|opacity|transform|translate|rotate|scale|perspective|filter|isolation|mix-blend|clip-path|mask/.test(s.willChange)
+          || [s.transform, s.translate, s.rotate, s.scale, s.perspective, s.filter, s.backdropFilter, s.clipPath, s.maskImage].some((v) => v && v !== 'none')) return over;
+        const bg = window.__mt.rgba(s.backgroundColor);
+        if (s.backgroundImage !== 'none' || (bg && /, 1\)$/.test(bg))) return 'whole';
+        if (bg && !/, 0\)$/.test(bg)) over = 'part';
+      }
+      return over;
     },
     canvas() {
       const probe = document.createElement('div');
@@ -685,12 +818,18 @@ function bookChecks() {
 
   // G8 space above a section heading against the space below it; an h1 often
   // sits under a kicker that belongs to it, so it is left out
+  // Spec 0050 PA3: an empty element, such as an anchor target, is no neighbour; neither is one that stands
+  // beside the heading. Under another heading the space belongs to the pair.
+  const shows = (e) => mt.visible(e) && !/absolute|fixed/.test(getComputedStyle(e).position)
+    && (e.textContent.trim() || e.matches('img, svg, hr, video, canvas, picture, iframe, table, input, object') || e.querySelector('img, svg, video, canvas, iframe, input, object'));
+  const near = (e, step) => { let n = e[step]; while (n && !shows(n)) n = n[step]; return n; };
   for (const h of headings.filter((x) => x.tagName !== 'H1')) {
-    const prev = h.previousElementSibling;
-    const next = h.nextElementSibling;
-    if (!prev || !next || !mt.visible(prev) || !mt.visible(next)) continue;
+    const prev = near(h, 'previousElementSibling');
+    const next = near(h, 'nextElementSibling');
+    if (!prev || !next || /^(H[1-6]|HGROUP)$/.test(prev.tagName)) continue;
     const r = h.getBoundingClientRect();
     const above = r.top - prev.getBoundingClientRect().bottom;
+    if (above < -1) continue;
     const below = next.getBoundingClientRect().top - r.bottom;
     if (below > 0 && above < 2 * below - 0.5 && once(`space|${mt.path(h)}`)) out.space.push({ path: mt.path(h), above, below, size: parseFloat(getComputedStyle(h).fontSize) });
   }
@@ -709,6 +848,13 @@ function bookChecks() {
     const size = parseFloat(pcs.fontSize);
     const r = icon.getBoundingClientRect();
     if (r.height > 2 * size) continue;
+    // Spec 0050 PA4: an icon straight above or below its label is stacked, not set on its line. One that
+    // stands beside it is judged however far off it sits.
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    const line = range.getClientRects()[0];
+    if (!line) continue;
+    if ((r.bottom <= line.top + 1 || r.top >= line.bottom - 1) && r.left < line.right - 1 && r.right > line.left + 1) continue;
     // Wrap the label so the probe sits on its baseline even when the parent is a flex or grid row,
     // where a bare probe would become a flex item of its own.
     const wrap = document.createElement('span');
@@ -798,7 +944,8 @@ function productChecks() {
     const mostlyCased = cased.length >= 2 && cased.length >= letters.length / 2;
     const typedCaps = mostlyCased && cased === cased.toUpperCase();
     const transformed = cs.textTransform === 'uppercase' && mostlyCased;
-    const code = el.closest('code, kbd, samp, pre, tt');
+    // Spec 0050 PA10: GIT_TRACE is an identifier, in a code element or not.
+    const code = el.closest('code, kbd, samp, pre, tt') || (typedCaps && /^\S*\p{Lu}_\p{Lu}\S*$/u.test(own));
     // One word of five or fewer capitals, typed that way, is an acronym (DACH, USB-C), not a label.
     const acronym = typedCaps && cs.textTransform !== 'uppercase' && cased.length <= 5 && !/\s/.test(own);
     const tracking = cs.letterSpacing === 'normal' ? 0 : parseFloat(cs.letterSpacing);
@@ -1146,8 +1293,56 @@ async function language(page, add, notVerified) {
 
 // S1, S2: a sample of each bold or italic combination drawn at 48px with synthesis allowed and with it
 // off. A real face draws the same ink both times; a synthesized one does not.
-async function synthesized(page, add) {
+async function drawnFace(page, c) {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await page.evaluate((c) => {
+      const d = document.createElement('div');
+      d.id = 'mt-face';
+      if (c.lang) d.lang = c.lang;
+      d.textContent = c.sample;
+      Object.assign(d.style, { position: 'fixed', fontFamily: c.family, fontWeight: String(c.weight), fontStyle: c.style, fontStretch: c.stretch });
+      document.body.append(d);
+    }, c);
+    await cdp.send('DOM.enable');
+    await cdp.send('CSS.enable');
+    const { root } = await cdp.send('DOM.getDocument', { depth: 1 });
+    const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#mt-face' });
+    const drawn = async () => {
+      // The list is empty until the sample has been painted.
+      let fonts = [];
+      for (let i = 0; i < 5 && !fonts.length; i++) {
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        ({ fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId }));
+      }
+      return fonts.sort((a, b) => b.glyphCount - a.glyphCount)[0];
+    };
+    const face = await drawn();
+    if (!face) return null;
+    if (!face.isCustomFont) return face.familyName;
+    // A web font goes by the name the stylesheet gives it, which the file may not carry.
+    const names = await page.evaluate((stack) => {
+      const plain = (s) => s.trim().replace(/^["']|["']$/g, '');
+      const loaded = new Set([...document.fonts].filter((f) => f.status === 'loaded').map((f) => plain(f.family)));
+      return stack.split(',').map(plain).filter((f) => loaded.has(f));
+    }, c.family);
+    // Of several, it is the first that draws the sample by itself.
+    if (names.length < 2) return names[0] || face.familyName;
+    for (const name of names) {
+      await page.evaluate((f) => { document.getElementById('mt-face').style.fontFamily = JSON.stringify(f); }, name);
+      if ((await drawn())?.isCustomFont) return name;
+    }
+    return face.familyName;
+  } catch { return null; } finally {
+    await page.evaluate(() => document.getElementById('mt-face')?.remove());
+    await cdp.detach();
+  }
+}
+
+async function synthesized(page, add, standIns) {
   for (const c of await page.evaluate(styleCombos)) {
+    // Spec 0050 PA6: a stand-in's missing bold says nothing about the page.
+    if (standIns.has(c.family.split(',')[0].trim().replace(/^["']|["']$/g, ''))) continue;
     const ink = async (off) => {
       await page.evaluate(({ c, off }) => {
         const d = document.createElement('div');
@@ -1164,7 +1359,9 @@ async function synthesized(page, add) {
       return png;
     };
     if ((await ink(false)).equals(await ink(true))) continue;
-    const family = c.family.split(',')[0].trim().replace(/^["']|["']$/g, '');
+    // Spec 0050 PA12: the face that draws the sample, which is not the first of the stack when that one is
+    // missing or has no such letters.
+    const family = (await drawnFace(page, c)) || c.family.split(',')[0].trim().replace(/^["']|["']$/g, '');
     if (c.axis === 'weight') add('MT-BOLD-SYNTH', 'MEDIUM', listed(c.paths), `weight ${c.weight} in ${family} is synthesized: no face of that weight is loaded, so the browser thickens a lighter one`, 'load the bold face (a variable file with font-weight: 100 900 in its @font-face covers every weight), then font-synthesis-weight: none');
     else add('MT-ITALIC-SYNTH', 'MEDIUM', listed(c.paths), `${c.style} in ${family} is synthesized: no italic face is loaded, so the browser slants the roman`, c.cjk ? 'no italic: CJK has none; use weight or emphasis marks (text-emphasis) instead' : 'load the italic face, then font-synthesis-style: none (a slanted roman is not an italic)');
   }
@@ -1379,7 +1576,7 @@ async function pictureContrast(page, samples, notVerified) {
   }
   const left = [...on.keys()].filter((i) => !done.has(i)).length;
   if (left) notVerified.add(`contrast of ${left} more text element${left === 1 ? '' : 's'} over background images (the audit stops after ${PICTURE_WINDOWS} windows of them)`);
-  await page.evaluate((y) => { scrollTo(0, y); document.querySelectorAll('[data-mt-pic]').forEach((el) => el.removeAttribute('data-mt-pic')); }, startY);
+  await page.evaluate((y) => { scrollTo({ top: y, behavior: 'instant' }); document.querySelectorAll('[data-mt-pic]').forEach((el) => el.removeAttribute('data-mt-pic')); }, startY);
   return out;
 }
 
@@ -1467,6 +1664,15 @@ function loadPlaywright() {
   return require('playwright');
 }
 
+// Spec 0050 PA14: a page from the web runs inside Chromium's sandbox, which Playwright leaves off. Where the
+// system refuses one (a container, or the root account), the browser starts as it did before.
+async function launchBrowser(chromium, options = {}, root = process.getuid?.() === 0) {
+  if (!root) {
+    try { return await chromium.launch({ ...options, chromiumSandbox: true }); } catch { /* refused, or no such browser */ }
+  }
+  return chromium.launch(options);
+}
+
 // Source checks only: the page's <style> blocks and the local stylesheets it links.
 function liteAudit(target) {
   if (/^[a-z]+:\/\//i.test(target) && !/^file:/i.test(target)) {
@@ -1477,11 +1683,7 @@ function liteAudit(target) {
   const file = /^file:/i.test(target) ? require('node:url').fileURLToPath(target) : path.resolve(target);
   const html = require('node:fs').readFileSync(file, 'utf8');
   const unread = [];
-  const sheets = [...html.matchAll(/<link\b[^>]*>/gi)]
-    .map((m) => m[0])
-    .filter((tag) => /rel=["']?stylesheet/i.test(tag))
-    .map((tag) => (/href=["']([^"']+)["']/i.exec(tag) || [])[1])
-    .filter(Boolean)
+  const sheets = linkedSheets(html)
     .map((href) => {
       if (/^([a-z]+:)?\/\//i.test(href) || href.startsWith('/')) { unread.push(href); return null; }
       const p = path.resolve(path.dirname(file), href.split(/[?#]/)[0]);
@@ -1491,7 +1693,7 @@ function liteAudit(target) {
     .filter(Boolean);
   const report = lint([file, ...sheets]);
   const skipped = unread.map((href) => `stylesheet ${href} (remote, root-relative or missing; lite mode reads local files only)`);
-  return { ...report, target: file, mode: 'lite', notVerified: [...RENDERED.map((r) => `${r} (lite mode, no browser)`), ...skipped, ...report.notVerified.filter((n) => !/page-audit/.test(n))] };
+  return { ...report, target: file, mode: 'lite', notVerified: [...RENDERED.map((r) => `${r} (lite mode, no browser)`), ...skipped, ...report.notVerified.filter((n) => !/^(rendered measure|stylesheets linked from)/.test(n))] };
 }
 
 // Scroll reveals (an IntersectionObserver that fades a section in) and running
@@ -1503,11 +1705,11 @@ async function revealAll(page) {
     const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
     const step = Math.max(200, innerHeight * 0.8);
     for (let y = 0, n = 0; y < document.documentElement.scrollHeight && n < 60; y += step, n++) {
-      scrollTo(0, y);
+      scrollTo({ top: y, behavior: 'instant' }); // spec 0051 FR2: a smooth scroll is still on its way at the next step
       await frame();
       await frame();
     }
-    scrollTo(0, 0);
+    scrollTo({ top: 0, behavior: 'instant' });
     await new Promise((r) => setTimeout(r, 50));
     for (const a of document.getAnimations()) {
       const t = a.effect && a.effect.getComputedTiming();
@@ -1591,7 +1793,7 @@ async function audit(target, opts = {}) {
   let left = false; // a page went to another address after it had settled
   const url = /^[a-z]+:\/\//i.test(target) ? target : pathToFileURL(path.resolve(target)).href;
   const own = !opts.browser;
-  const browser = opts.browser || (await loadPlaywright().chromium.launch());
+  const browser = opts.browser || (await launchBrowser(loadPlaywright().chromium));
   const findings = [];
   const notVerified = new Set(['Safari and Firefox rendering (Chromium only)', 'contrast of text while it is hovered, focused or pressed']);
   const add = (rule, severity, location, measured, fix) => findings.push({ rule, severity, location, measured, fix });
@@ -1633,9 +1835,30 @@ async function audit(target, opts = {}) {
       patience = Math.min(patience, 3000); // the other loads wait for the same file
       notVerified.add('files the page was still waiting for when the audit stopped waiting: the page was checked without them');
     }
-    const fonts = await page.evaluate((ms) => Promise.race([document.fonts.ready.then(() => true), new Promise((r) => setTimeout(r, ms, false))]), patience);
+    const fonts = await answered(page.evaluate((ms) => Promise.race([document.fonts.ready.then(() => true), new Promise((r) => setTimeout(r, ms, false))]), patience), patience + 15000);
     if (!fonts) notVerified.add('web fonts that were still loading when the audit stopped waiting: their text was checked in its fallback');
   };
+  // Spec 0051 FR14: a script that never yields holds every question to the page back for good.
+  const answered = (work, ms) => {
+    let timer;
+    const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`${url} runs a script that never lets go of the page: nothing was audited`)), ms); });
+    return Promise.race([work, late]).finally(() => clearTimeout(timer));
+  };
+  // A script can start to loop at any time, so every open page is asked now and then whether it still answers.
+  const limit = (opts.answer ?? 120) * 1000;
+  const live = new Map(); // the open pages, each with the timer of its next question
+  let stopped = false;
+  let giveUp;
+  const hung = new Promise((_, no) => { giveUp = no; });
+  hung.catch(() => {});
+  const watch = (page) => {
+    const ask = () => answered(page.evaluate(() => 0), limit).catch((err) => { if (/never lets go/.test(err.message)) giveUp(err); })
+      .then(() => { if (live.has(page)) live.set(page, setTimeout(ask, limit / 8).unref()); });
+    live.set(page, setTimeout(ask, limit / 8).unref());
+    page.on('close', () => { clearTimeout(live.get(page)); live.delete(page); });
+  };
+  // A page that never yields may not answer when it is closed either.
+  const within = (work, ms) => Promise.race([work.catch(() => {}), new Promise((r) => { setTimeout(r, ms).unref(); })]);
   const load = async (width, extraCss, { height = 900, colorScheme, noFonts } = {}) => {
     const strict = firstPage;
     firstPage = false;
@@ -1643,6 +1866,16 @@ async function audit(target, opts = {}) {
     // which a strict Content-Security-Policy blocks. Bypassing it changes nothing the reader sees.
     // Every page the audit opens comes through here, each in its own context.
     const page = await browser.newPage({ viewport: { width, height }, bypassCSP: true, ...(colorScheme ? { colorScheme } : {}), ...(storageState ? { storageState } : {}) });
+    watch(page);
+    try {
+      if (stopped) throw new Error('the audit has ended');
+      return await fill(page, { width, extraCss, noFonts, strict });
+    } catch (err) {
+      await within(page.close(), 3000); // a browser that the caller lent stays open, without the page that failed
+      throw err;
+    }
+  };
+  const fill = async (page, { width, extraCss, noFonts, strict }) => {
     let inflight = 0;
     page.on('request', () => inflight++);
     page.on('requestfinished', () => inflight--);
@@ -1654,7 +1887,6 @@ async function audit(target, opts = {}) {
     let settled = false;
     const refuse = async () => {
       if (status < 400) return;
-      await page.close();
       throw new Error(`${url} answered ${status}: nothing was audited (an error response, not the page asked for)`);
     };
     const response = await page.goto(url, { waitUntil: 'domcontentloaded' }).catch((err) => {
@@ -1668,7 +1900,7 @@ async function audit(target, opts = {}) {
     for (let hops = 0; ; hops++) {
       try {
         await settle(page);
-        await revealAll(page);
+        await answered(revealAll(page), 120000);
         break;
       } catch (err) {
         if (hops === 3 || !MOVED.test(err.message)) throw err;
@@ -1679,33 +1911,31 @@ async function audit(target, opts = {}) {
     settled = true;
     if (strict) prepare();
     // Spec 0035 HS3, HS4: open the states asked for, then let what they start settle.
-    if (opts.open) await page.evaluate(openStates);
+    if (opts.open) await answered(page.evaluate(openStates), patience + 15000);
     for (const selector of clicks) {
       let n;
       try {
-        n = await page.evaluate((sel) => { const els = [...document.querySelectorAll(sel)]; for (const el of els) el.click(); return els.length; }, selector);
-      } catch {
-        await page.close();
+        n = await answered(page.evaluate((sel) => { const els = [...document.querySelectorAll(sel)]; for (const el of els) el.click(); return els.length; }, selector), patience + 15000);
+      } catch (err) {
+        if (/never lets go/.test(err.message)) throw err;
         throw new Error(`--click ${selector} is not a CSS selector`);
       }
-      if (!n && strict) {
-        await page.close();
-        throw new Error(`--click ${selector} matched nothing at ${width}px: the state it should open was never reached, so nothing was audited`);
-      }
+      if (!n && strict) throw new Error(`--click ${selector} matched nothing at ${width}px: the state it should open was never reached, so nothing was audited`);
       if (!n) notVerified.add(`the state --click ${selector} opens, at ${width}px (it matched nothing there)`);
       for (let waited = 0, quiet = 0; waited < 5000 && quiet < 3; waited += 100) {
         await page.waitForTimeout(100);
         quiet = inflight > 0 ? 0 : quiet + 1;
       }
     }
-    if (opts.open || clicks.length) await revealAll(page);
+    await refuse(); // spec 0051 FR8: a click can lead to an error page too
+    if (opts.open || clicks.length) await answered(revealAll(page), 120000);
     if (extraCss) await page.addStyleTag({ content: extraCss });
     await page.evaluate(pageHelpers);
     await page.addScriptTag({ content: measureLines.toString() });
     return page;
   };
 
-  try {
+  const checks = async () => {
     // ---- desktop: measure, size floor, justify, contrast, size count, runts, fonts
     plan.push([1280, null, { colorScheme: 'dark' }], [640, null, { height: 450 }], [1280], [320], [375], [768], [256, null, { height: 180 }]);
     const page = await open(1280);
@@ -1717,7 +1947,7 @@ async function audit(target, opts = {}) {
         const m = measureLines(`[data-mt-r="${i}"]`);
         return {
           i, path: mt.path(el), avg: m.avgCharsPerLine, min: m.minCharsPerLine, max: m.maxCharsPerLine, lines: m.fullLines, leading: m.leading, chrome: mt.chrome(el),
-          size: parseFloat(cs.fontSize), align: cs.textAlign, hyphens: cs.hyphens, family: cs.fontFamily, cjk: mt.cjk(el),
+          size: parseFloat(cs.fontSize), align: cs.textAlign, hyphens: cs.hyphens, family: cs.fontFamily, cjk: mt.cjk(el), arabic: mt.arabic(el),
           lang: (el.closest('[lang]')?.getAttribute('lang') || '').trim(),
         };
       });
@@ -1727,18 +1957,27 @@ async function audit(target, opts = {}) {
       const runts = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter(mt.visible).map((h) => {
         const range = document.createRange();
         const walker = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
-        const tops = [];
+        // Spec 0050 PA2: words whose boxes overlap by half their height share a line, whatever their sizes.
+        // A mark with no letter or figure, such as a ¶ link, is no word, and neither is one nobody sees.
+        const lines = [];
         for (let n = walker.nextNode(); n; n = walker.nextNode()) {
           if (n.parentElement.closest('rt, rp')) continue; // ruby annotations sit above the line, not on one
-          for (const m of n.textContent.matchAll(/\S+/g)) {
+          if (n.parentElement !== h && !mt.visible(n.parentElement)) continue;
+          for (const m of n.textContent.matchAll(/\S*[\p{L}\p{N}]\S*/gu)) {
             range.setStart(n, m.index);
             range.setEnd(n, m.index + m[0].length);
             const r = range.getClientRects()[0];
-            if (r) tops.push(Math.round(r.top));
+            if (!r) continue;
+            const line = lines[lines.length - 1];
+            const shared = line ? Math.min(line.bottom, r.bottom) - Math.max(line.top, r.top) : 0;
+            if (line && shared >= Math.min(r.height, line.bottom - line.top) / 2) {
+              line.words++;
+              line.top = Math.min(line.top, r.top);
+              line.bottom = Math.max(line.bottom, r.bottom);
+            } else lines.push({ top: r.top, bottom: r.bottom, words: 1 });
           }
         }
-        const lines = [...new Set(tops)];
-        const last = tops.filter((t) => t === lines[lines.length - 1]).length;
+        const last = lines[lines.length - 1]?.words || 0;
         return { path: mt.path(h), lines: lines.length, lastWords: last };
       });
       const fontTargets = [...mt.reading(), ...document.querySelectorAll('h1, h2, h3')].filter(mt.visible).slice(0, 24).map((el, i) => {
@@ -1747,7 +1986,10 @@ async function audit(target, opts = {}) {
         const firstName = family.split(',')[0].trim().replace(/^["']|["']$/g, '');
         // A web font may load under a name its file does not carry; document.fonts knows it loaded.
         const loaded = [...document.fonts].some((f) => f.family.replace(/^["']|["']$/g, '') === firstName && f.status === 'loaded');
-        return { i, path: mt.path(el), family, loaded, latin: mt.latin(el) };
+        const declared = [...document.fonts].some((f) => f.family.replace(/^["']|["']$/g, '').toLowerCase() === firstName.toLowerCase());
+        // Spec 0050 PA6: a web font whose file failed, which Chromium replaces by an installed face of the same name.
+        const failed = !loaded && [...document.fonts].some((f) => f.family.replace(/^["']|["']$/g, '').toLowerCase() === firstName.toLowerCase() && f.status === 'error');
+        return { i, path: mt.path(el), family, loaded, declared, failed, latin: mt.latin(el) };
       });
       return { reading, colors, sizes, runts, fontTargets };
     });
@@ -1777,7 +2019,7 @@ async function audit(target, opts = {}) {
         const lo = Math.min(...measured.map((r) => r.min));
         const hi = Math.max(...measured.map((r) => r.max));
         const cjk = rs[0].cjk;
-        if (avg > (cjk ? 40 : 75)) add('MT-MEASURE-LONG', 'MEDIUM', `${p} at 1280px`, `${avg.toFixed(1)} characters per line (range ${lo}-${hi})${cjk ? ', CJK (WCAG 1.4.8 caps it at 40)' : ''}`, cjk ? 'max-inline-size: 35ic' : 'max-inline-size in em: measure-line.js --solve 66 finds it in the browser (estimate-measure.js --target 66 without one)');
+        if (avg > (cjk ? 40 : 75)) add('MT-MEASURE-LONG', 'MEDIUM', `${p} at 1280px`, `${avg.toFixed(1)} characters per line (${lo === hi ? 'every line' : 'range'} ${span(lo, hi)})${cjk ? ', CJK (WCAG 1.4.8 caps it at 40)' : ''}`, cjk ? 'max-inline-size: 35ic' : 'max-inline-size in em: measure-line.js --solve 66 finds it in the browser (estimate-measure.js --target 66 without one)');
         // Spec 0031 Y3: leading under the house floor for the measured line length. CJK text is set
         // to other conventions; the source lint keeps its flat 1.3 floor, as it cannot see the length.
         const floor = leadingFloor(avg);
@@ -1795,12 +2037,12 @@ async function audit(target, opts = {}) {
       if (r0.size < 16 - 0.01) add('MT-SIZE-FLOOR', 'MEDIUM', `${p}`, `${r0.size}px reading text`, `font-size: 1rem or more`);
       // CJK is set solid to the full measure and needs no hyphens. hyphens: auto without a lang has no
       // dictionary, so the browser hyphenates nothing.
-      if (r0.align === 'justify' && !r0.cjk && r0.hyphens !== 'auto') add('MT-JUSTIFY', 'MEDIUM', `${p}`, 'justified, hyphens: ' + r0.hyphens, 'text-align: start, or hyphens: auto with limits');
-      else if (r0.align === 'justify' && !r0.cjk && !r0.lang) add('MT-JUSTIFY', 'MEDIUM', `${p}`, 'justified, hyphens: auto with no lang (no dictionary, so nothing is hyphenated)', 'lang on the html element or the block, or text-align: start');
+      if (r0.align === 'justify' && !r0.cjk && !r0.arabic && r0.hyphens !== 'auto') add('MT-JUSTIFY', 'MEDIUM', `${p}`, 'justified, hyphens: ' + r0.hyphens, 'text-align: start, or hyphens: auto with limits');
+      else if (r0.align === 'justify' && !r0.cjk && !r0.arabic && !r0.lang) add('MT-JUSTIFY', 'MEDIUM', `${p}`, 'justified, hyphens: auto with no lang (no dictionary, so nothing is hyphenated)', 'lang on the html element or the block, or text-align: start');
     }
 
     const invisible = new Set();
-    const contrastFailures = (samples) => {
+    const contrastFailures = (samples, failing = new Set()) => {
     const pairs = new Map();
     for (const c of samples) {
       if (c.image) continue; // spec 0042 PC1: pictureContrast measures these from the page as drawn
@@ -1818,6 +2060,7 @@ async function audit(target, opts = {}) {
       const large = c.size >= 24 || (c.size >= 18.66 && c.weight >= 700);
       const need = large ? 3 : 4.5;
       if (ratio < need) {
+        failing.add(c.key);
         const key = `${c.path}|${c.color}|${c.bg}`;
         const text = over(fg, bg);
         if (!pairs.has(key)) pairs.set(key, { c, ratio, need, text: [text.r, text.g, text.b].map(Math.round), ground: [bg.r, bg.g, bg.b].map(Math.round) });
@@ -1838,7 +2081,10 @@ async function audit(target, opts = {}) {
       const written = c.faded ? `; written ${c.rawColor}, faded by opacity ${c.faded}` : c.rawColor.replace(/\s+/g, '') !== seen.replace(/\s+/g, '') ? `; written ${c.rawColor}` : '';
       return `${ratio.toFixed(2)}:1 (${seen} on ${c.bg}, needs ${need}:1${written})`;
     };
-    const lightFails = contrastFailures(desk.colors);
+    const lightKeys = new Set();
+    const lightFails = contrastFailures(desk.colors, lightKeys);
+    // A counter has other words in each load, so the same colours on the same path are left out too.
+    const newFailures = (samples) => [...contrastFailures(samples.filter((c) => !lightKeys.has(c.key)))].filter(([key]) => !lightFails.has(key)).map(([, f]) => f);
     for (const f of lightFails.values()) {
       const { c, ratio, need } = f;
       add('MT-CONTRAST', 'HIGH', `${c.path}`, contrastMeasured(f), contrastFix(f));
@@ -1855,17 +2101,15 @@ async function audit(target, opts = {}) {
     // The same page with prefers-color-scheme: dark; report only what fails there and not here.
     const darkPage = await open(1280, null, { colorScheme: 'dark' });
     const darkColors = await darkPage.evaluate(() => window.__mt.colorSamples());
-    const darkFails = contrastFailures(darkColors);
+    const darkFails = newFailures(darkColors);
     // All of them: the dark scheme may change the picture and leave the text colour alone.
     await pictures(darkPage, darkColors, ' (dark scheme)');
     // Spec 0046 AX3: links are judged again only where the dark scheme changes a colour.
     const shade = (list) => JSON.stringify(list.map((c) => [c.color, c.grounds]));
     const darkLinks = shade(darkColors) === shade(desk.colors) ? null : (await darkPage.evaluate(bookChecks)).links;
     await darkPage.close();
-    const lightPaths = new Set([...lightFails.values()].map(({ c }) => c.path));
-    for (const f of darkFails.values()) {
+    for (const f of darkFails) {
       const { c, ratio, need } = f;
-      if (lightPaths.has(c.path)) continue;
       add('MT-CONTRAST', 'HIGH', `${c.path} (dark scheme)`, contrastMeasured(f), contrastFix(f));
     }
     if (desk.sizes.length > 8) add('MT-SIZE-COUNT', 'LOW', 'page at 1280px', `${desk.sizes.length} text sizes: ${desk.sizes.join(', ')}px`, 'a scale of 5 to 8 named sizes');
@@ -1879,6 +2123,7 @@ async function audit(target, opts = {}) {
     await cdp.send('CSS.enable');
     const { root } = await cdp.send('DOM.getDocument', { depth: 1 }); // the whole tree of a long page takes seconds to send
     const seen = new Set();
+    const standIns = new Set(); // spec 0050 PA6
     for (const t of desk.fontTargets) {
       const first = t.family.split(',')[0].trim().replace(/^["']|["']$/g, '');
       if (GENERIC.test(first)) continue;
@@ -1890,11 +2135,21 @@ async function audit(target, opts = {}) {
       const named = (name) => fonts.some((f) => norm(f.familyName).startsWith(norm(name)) || norm(f.postScriptName || '').startsWith(norm(name)));
       const stack = t.family.split(',').map((x) => x.trim().replace(/^["']|["']$/g, '')).filter((x) => !GENERIC.test(x));
       // Text in another script drawn by a later family of the same stack is the stack working as meant.
-      const inStack = !t.latin && fonts.every((f) => stack.some((x) => norm(f.familyName).startsWith(norm(x)) || norm(f.postScriptName || '').startsWith(norm(x))));
-      const ok = named(first) || (t.loaded && fonts.some((f) => f.isCustomFont)) || inStack;
+      const inStack = !t.latin && !(t.failed && named(first)) && fonts.every((f) => stack.some((x) => norm(f.familyName).startsWith(norm(x)) || norm(f.postScriptName || '').startsWith(norm(x))));
+      const ok = (named(first) && !t.failed) || (t.loaded && fonts.some((f) => f.isCustomFont)) || inStack;
       if (!ok && !seen.has(first)) {
         seen.add(first);
-        add('MT-FONT-FALLBACK', 'MEDIUM', t.path, `declared "${first}", rendered ${fonts.map((f) => f.familyName).join(', ')}`, 'check the @font-face src and that the file covers these glyphs');
+        // An installed face that only lacks these letters is a finding: Latin letters tell the two apart.
+        if (!t.declared && SYSTEM_FACE.test(first)) {
+          const drawn = await drawnFace(page, { family: `"${first}"`, sample: 'Hamburg', weight: 400, style: 'normal', stretch: 'normal' });
+          if (!drawn || !norm(drawn).startsWith(norm(first))) {
+            standIns.add(first);
+            const why = drawn ? 'this machine does not have it, so its text was measured in' : 'a sample of it could not be drawn, so it is unknown whether this machine has it; its text was measured in';
+            notVerified.add(`how the page looks in ${first}: ${why} ${fonts.map((f) => f.familyName).join(', ')}`);
+            continue;
+          }
+        }
+        add('MT-FONT-FALLBACK', 'MEDIUM', t.path, `declared "${first}", ${named(first) ? 'whose file did not load, rendered the copy installed here:' : 'rendered'} ${fonts.map((f) => f.familyName).join(', ')}`, 'check the @font-face src and that the file covers these glyphs');
       }
     }
 
@@ -1928,7 +2183,7 @@ async function audit(target, opts = {}) {
     for (const x of book.xfloor) add('MT-SIZE-FLOOR', 'MEDIUM', x.path, `${x.size}px reading text, x-height ${x.xh.toFixed(1)}px (ratio ${x.ratio.toFixed(2)}; house floor 7px)`, `font-size: ${+(8 / x.ratio / 16).toFixed(3)}rem (an 8px x-height), or font-size-adjust: ex-height 0.5`);
     for (const c of book.boxes) add('MT-CODE-BOX', 'LOW', c.path, `inline code boxes overlap by ${c.overlap.toFixed(1)}px across lines`, 'raise the line-height, or trim the vertical padding of inline code');
     for (const k of book.kern) add('MT-KERN-OFF', 'LOW', k.path, `kerning pairs set ${k.diff.toFixed(1)}% wider than with kerning on`, 'font-kerning: normal and no "kern" 0 in font-feature-settings');
-    for (const c of book.confusable) add('MT-CONFUSABLE', 'LOW', c.path, `I and l overlap ${c.il.toFixed(2)} (l and 1: ${c.l1.toFixed(2)}) in ${c.family}`, 'a reading face that distinguishes I, l and 1 (a serif, or a humanist sans with a tailed l)');
+    for (const c of book.confusable) if (!standIns.has(c.family)) add('MT-CONFUSABLE', 'LOW', c.path, `I and l overlap ${c.il.toFixed(2)} (l and 1: ${c.l1.toFixed(2)}) in ${c.family}`, 'a reading face that distinguishes I, l and 1 (a serif, or a humanist sans with a tailed l)');
     for (const h of book.order) add('MT-HEADING-ORDER', 'MEDIUM', h.path, `${h.tag} ${h.size}px, weight ${h.weight}; ${h.upTag} above it ${h.upSize}px, weight ${h.upWeight}`, `make the ${h.tag} smaller or lighter than the ${h.upTag}`);
     for (const p of book.pair) add('MT-PAIR-XHEIGHT', 'LOW', p.path, `${p.headFamily} ${p.head.toFixed(3)}em against ${p.bodyFamily} ${p.body.toFixed(3)}em (${(p.diff * 100).toFixed(0)}% apart; match within 5% or contrast by 15%)`, 'pick a heading face whose x-height matches the text face closely or differs clearly');
     for (const s of book.space) add('MT-HEADING-SPACE', 'LOW', s.path, `${Math.round(s.above)}px above, ${Math.round(s.below)}px below`, `at least twice as much space above as below, for example margin-block: ${(2 * s.below / s.size).toFixed(2)}em ${(s.below / s.size).toFixed(2)}em`);
@@ -1999,12 +2254,13 @@ async function audit(target, opts = {}) {
       }
     };
     noteBreaks(1280, await page.evaluate(numberBreaks));
-    await synthesized(page, add);
+    await synthesized(page, add, standIns);
     for (const o of await page.evaluate(opticalSizing)) {
       add('MT-OPSZ-OFF', 'LOW', o.path, `font-optical-sizing: none on ${o.family} at ${o.size}px, a face with an opsz axis: every size gets one optical size`, 'font-optical-sizing: auto (the initial value), so the opsz axis follows the size');
     }
     const rules = await page.evaluate(fontFaceRules);
     for (const f of rules.faces) {
+      if (ICON_FONT.test(f.family)) continue; // spec 0048 LA4
       if (!f.display) add('MT-FONT-DISPLAY', 'LOW', `@font-face "${f.family}" (${f.where})`, '@font-face without font-display', 'font-display: swap (or optional)');
       else if (/^(block|auto)$/.test(f.display)) add('MT-FONT-DISPLAY', 'LOW', `@font-face "${f.family}" (${f.where})`, `font-display: ${f.display} hides the text for up to 3 seconds while the font loads`, 'font-display: swap (or optional)');
     }
@@ -2156,7 +2412,13 @@ async function audit(target, opts = {}) {
           return { hidden: true, vw, past, culprits: cut.slice(0, 3).map((c) => window.__mt.path(c.el)) };
         }
         const wide = [...document.body.querySelectorAll('*')].filter((el) => el.getBoundingClientRect().right > vw + 1 && !(el.parentElement && el.parentElement !== document.body && el.parentElement.getBoundingClientRect().right > vw + 1));
-        return { sw, vw, culprits: wide.slice(0, 3).map((el) => window.__mt.path(el)) };
+        // Spec 0050 PA11: when every box fits, the words run out of one, such as a long address.
+        const runs = wide.length ? wide : window.__mt.textElements().filter((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          return range.getBoundingClientRect().right > vw + 1;
+        }).filter((el, i, all) => !all.some((other) => other !== el && el.contains(other)));
+        return { sw, vw, words: !wide.length && runs.length > 0, culprits: runs.slice(0, 3).map((el) => window.__mt.path(el)) };
       });
       noteBreaks(width, await p.evaluate(numberBreaks));
       if (width === 375) {
@@ -2165,19 +2427,19 @@ async function audit(target, opts = {}) {
         for (const [size, paths] of byValue(small)) add('MT-FIELD-SIZE', 'LOW', `${listed(paths)} at 375px`, `${size}px text in a form field: Safari on iPhone zooms the page in when a field under 16px takes focus`, 'font-size: 1rem or more on fields, at least on phones');
         const narrow = await p.evaluate(() => window.__mt.colorSamples());
         // Spec 0046 AX2: colours a media query sets, and text only a phone shows.
-        for (const f of contrastFailures(narrow).values()) if (!lightPaths.has(f.c.path)) add('MT-CONTRAST', 'HIGH', `${f.c.path} at 375px`, contrastMeasured(f), contrastFix(f));
+        for (const f of newFailures(narrow)) add('MT-CONTRAST', 'HIGH', `${f.c.path} at 375px`, contrastMeasured(f), contrastFix(f));
         await pictures(p, narrow, ' at 375px');
       }
       if (r && r.hidden) add('MT-REFLOW', 'HIGH', `${r.culprits.join(', ')} at ${label}`, `text runs ${r.past}px past the ${r.vw}px viewport; hidden overflow keeps the page from scrolling, so it is cut off`, 'max-inline-size instead of fixed widths; let wide content scroll inside its own container');
-      else if (r) add('MT-REFLOW', 'HIGH', `${r.culprits.join(', ') || 'page'} at ${label}`, `page is ${r.sw}px wide in a ${r.vw}px viewport`, 'max-inline-size instead of fixed widths; let tables scroll inside a wrapper');
+      else if (r) add('MT-REFLOW', 'HIGH', `${r.culprits.join(', ') || 'page'} at ${label}`, `page is ${r.sw}px wide in a ${r.vw}px viewport`, r.words ? 'overflow-wrap: break-word, so that a long word or address breaks' : 'max-inline-size instead of fixed widths; let tables scroll inside a wrapper');
       await p.close();
     }
     const tablet = await open(768);
     const short = await tablet.evaluate(() => window.__mt.reading().map((el, i) => {
       el.setAttribute('data-mt-s', i);
       const m = measureLines(`[data-mt-s="${i}"]`);
-      return { path: window.__mt.path(el), avg: m.avgCharsPerLine, cjk: window.__mt.cjk(el) };
-    }).filter((r) => r.avg && r.avg < (r.cjk ? 20 : 40)));
+      return { path: window.__mt.path(el), avg: m.avgCharsPerLine, cjk: window.__mt.cjk(el), lists: Boolean(el.querySelector('ul, ol, dl, table, pre')) };
+    }).filter((r) => r.avg && !r.lists && r.avg < (r.cjk ? 20 : 40)));
     for (const s of short) add('MT-MEASURE-SHORT', 'LOW', `${s.path} at 768px`, `${s.avg} characters per line`, 'widen the column or reduce the size');
     noteBreaks(768, await tablet.evaluate(numberBreaks));
     await tablet.close();
@@ -2221,13 +2483,18 @@ async function audit(target, opts = {}) {
       }
     });
     if (unmatched) notVerified.add(`zoom growth of ${unmatched} text element${unmatched === 1 ? '' : 's'} the page shows only at some widths`);
+  };
+  try {
+    await Promise.race([checks(), hung]);
   } catch (err) {
     // Spec 0047 RB2: the page went to another address in the middle of a check.
     if (left || MOVED.test(err.message)) throw new Error(`${url} reloaded or went to another address while it was being checked: nothing was audited`);
     throw err;
   } finally {
     plan.length = 0;
-    await Promise.all(ready.map(({ page }) => page.then((p) => p.close()).catch(() => {})));
+    stopped = true;
+    const closed = [...live.keys()].map((page) => within(page.close(), 3000));
+    await Promise.all([...closed, ...ready.map(({ page }) => within(page.then((p) => p.close()), 3000))]);
     if (own) await browser.close();
   }
 
@@ -2238,7 +2505,8 @@ async function audit(target, opts = {}) {
 if (require.main === module) {
   const args = process.argv.slice(2);
   const usage = 'usage: page-audit.js <url|file.html> [--open] [--click <selector>]... [--storage-state <file>] [--patience <seconds>] [--baseline 8px|0.5rem|--u] [--baseline-scope .prose] [--baseline-tolerance 0.5px] [--lite] [--json]';
-  if (args.includes('--help') || args.includes('-h')) {
+  // Spec 0050 RV1: --baseline takes the name of a custom property, and --help is one.
+  if (args.some((a, i) => (a === '--help' && args[i - 1] !== '--baseline') || a === '-h')) {
     console.log(usage);
     process.exit(0);
   }
@@ -2289,4 +2557,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { audit, pageHelpers, gridDrift, loadPlaywright, needsInstall, revealAll };
+module.exports = { audit, pageHelpers, gridDrift, loadPlaywright, needsInstall, revealAll, launchBrowser };

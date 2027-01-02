@@ -13,7 +13,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { audit } = require('../skills/measured-typography/scripts/page-audit.js');
+const { audit, launchBrowser } = require('../skills/measured-typography/scripts/page-audit.js');
 const { HEAD, html, summary } = require('./report.js');
 
 const USAGE = 'usage: measured-type <address or file.html> [--out measured-type-report.html] [--patience seconds]';
@@ -47,21 +47,29 @@ function source(url) {
 // Playwright's own Chromium first, then a browser the computer already has.
 async function launch(chromium = require('playwright').chromium) {
   for (const options of [{}, { channel: 'chrome' }, { channel: 'msedge' }]) {
-    try { return await chromium.launch(options); } catch { /* not installed: try the next */ }
+    try { return await launchBrowser(chromium, options); } catch { /* not installed: try the next */ }
   }
   throw new UsageError('no browser to open the page in: install Chrome, or run npx playwright install chromium');
 }
 
 // A report may replace an earlier report, and no other file.
 function checkOut(out) {
+  if (!fs.statSync(path.dirname(path.resolve(out)), { throwIfNoEntry: false })?.isDirectory()) throw new UsageError(`there is no folder ${path.dirname(out)} to write the report in`);
   if (fs.existsSync(out) && (fs.statSync(out).isDirectory() || !fs.readFileSync(out, 'utf8').startsWith(HEAD))) {
     throw new UsageError(`${out} is there already and is not a report: choose another name with --out`);
   }
 }
 
-async function pictures(browser, url, patience) {
-  const out = [];
-  for (const [width, height] of [[1280, 900], [375, 800]]) {
+// Spec 0051 FR14: a page that stops answering after the audit ends the wait for its pictures as well.
+async function pictures(browser, url, patience, limit = 120) {
+  let timer;
+  const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`${url} runs a script that never lets go of the page: no report was written`)), (patience + limit) * 1000); });
+  return Promise.race([take(browser, url, patience), late]).finally(() => clearTimeout(timer));
+}
+
+function take(browser, url, patience) {
+  return Promise.all([[1280, 900], [375, 800]].map(async ([width, height]) => { // both at once, so that they wait no longer than the audit (RB3)
+    let shot;
     const page = await browser.newPage({ viewport: { width, height } });
     // Spec 0047 RB3: a file that never arrives does not hold the picture back, and a page that sends the
     // reader on by script is taken where it leads.
@@ -72,15 +80,15 @@ async function pictures(browser, url, patience) {
         await page.evaluate(() => Promise.race([document.fonts.ready.then(() => 0), new Promise((r) => setTimeout(r, 3000, 0))]));
         const title = await page.title();
         const lang = await page.evaluate(() => document.documentElement.lang);
-        out.push({ width, height, title, lang, data: (await page.screenshot({ type: 'jpeg', quality: 70 })).toString('base64') });
+        shot = { width, height, title, lang, data: (await page.screenshot({ type: 'jpeg', quality: 70 })).toString('base64') };
         break;
       } catch (err) {
         if (hops === 3) throw err;
       }
     }
     await page.close();
-  }
-  return out;
+    return shot;
+  }));
 }
 
 async function main(args) {
@@ -123,4 +131,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { target, source, launch, checkOut };
+module.exports = { target, source, launch, checkOut, pictures };

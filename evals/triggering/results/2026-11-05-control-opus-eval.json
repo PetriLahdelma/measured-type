@@ -4,7 +4,7 @@
   "runsPerQuery": 3,
   "maxTurns": 12,
   "set": "evals/triggering/trigger-eval.json",
-  "descriptionFile": "/private/tmp/claude-501/-Users-petrilahdelma-SAPDevelop-digitaltableteur--claude-worktrees-pensive-albattani-2565c1/da49d5f5-4114-4324-b648-541f4a685b3a/scratchpad/trigger/old-description.txt",
+  "descriptionFile": "old-description.txt",
   "queries": [
     {
       "query": "Our docs article body feels cramped and the lines run really long on a desktop monitor. Can you fix prose.css? It's Inter at 17px.",

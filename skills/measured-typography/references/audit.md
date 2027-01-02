@@ -125,7 +125,7 @@ Static rules come from `scripts/lint-css.js`; rendered rules from
 
 | Rule | Severity | Check | Source |
 |---|---|---|---|
-| MT-REFLOW | HIGH | Page scrolls sideways at 320 CSS px (400% zoom of 1280) or at 375px, or text runs past the inline-end edge where hidden overflow stops the scroll (text placed off-screen until focus, such as a skip link, is not counted) | WCAG 1.4.10, §2.1.2 |
+| MT-REFLOW | HIGH | Page scrolls sideways at 320 CSS px (400% zoom of 1280) or at 375px, or text runs past the inline-end edge where hidden overflow stops the scroll (text placed off-screen until focus, such as a skip link, is not counted). When every box fits, it names the one a long word runs out of | WCAG 1.4.10, §2.1.2 |
 | MT-ZOOM-VW | HIGH | `font-size` from `vw`/`vi` with no `rem`/`em` term, or any rendered text that reaches 2× at no zoom level checked (200% and 500% on a 1280px window) | WCAG 1.4.4, §3.1.1 |
 | MT-VIEWPORT-ZOOM | HIGH | `user-scalable=no` or `maximum-scale` below 2 in the viewport meta, in the source and in the rendered page | WCAG 1.4.4 |
 | MT-ROOT-PX | MEDIUM | `font-size` in `px` on `html` or `:root`: overrides the reader’s default (a percentage under 100% is LOW). A convention: zoom still works and no WCAG criterion requires the default size | §3.1.1 |
@@ -135,11 +135,11 @@ Static rules come from `scripts/lint-css.js`; rendered rules from
 | MT-MEASURE-LONG | MEDIUM | Reading text averages over 75 characters per full line | §2.1.2 (measured) |
 | MT-LH-LENGTH | MEDIUM | `line-height` as a length on an element that has children | §2.2.1 |
 | MT-LH-TIGHT | MEDIUM | Unitless `line-height` under 1.3 on body text in the source; rendered, leading under the house floor for the measured line length (1.3 up to 45 characters, 1.4 from 60, `normal` included; CJK skipped) | §2.2.1 (house band) |
-| MT-JUSTIFY | MEDIUM | `text-align: justify` without `hyphens: auto`, or rendered with `hyphens: auto` but no `lang` (no dictionary, nothing hyphenates). Justified CJK is exempt | §2.1.3, §2.4.1 |
+| MT-JUSTIFY | MEDIUM | `text-align: justify` without `hyphens: auto`, or rendered with `hyphens: auto` but no `lang` (no dictionary, nothing hyphenates). Justified CJK and Arabic script are exempt: neither is hyphenated ([W3C](https://www.w3.org/TR/alreq/)) | §2.1.3, §2.4.1 |
 | MT-WIDTH-PX | MEDIUM | Fixed `width` in `px` on a text container | WCAG 1.4.10, §2.1.2 |
 | MT-FONT-PX | MEDIUM | Body or paragraph `font-size` in `px` | §3.1.1 |
-| MT-FONT-FALLBACK | MEDIUM | Rendered face is not the first family declared: the web font failed or lacks glyphs. A web font that loaded under another name, and text in another script drawn by a later family of the stack, are exempt | measured |
-| MT-SIZE-FLOOR | MEDIUM | Reading text below 16px; rendered, also Latin reading text of 16px or more with an x-height under 7px (house threshold) | taste (convention) |
+| MT-FONT-FALLBACK | MEDIUM | Rendered face is not the first family declared: the web font failed (an installed typeface of the same name may stand in for it) or lacks glyphs. A web font that loaded under another name, and text in another script drawn by a later family of the stack, are exempt. A typeface that comes with an operating system and is not on this machine is listed under Not verified | measured |
+| MT-SIZE-FLOOR | MEDIUM | Reading text below 16px (navigation and lists of links are not reading text, and a list inside an entry does not count towards its length); rendered, also Latin reading text of 16px or more with an x-height under 7px (house threshold) | taste (convention) |
 | MT-SMALLCAPS-SYNTH | MEDIUM | Small caps requested with synthesis allowed: fake small caps if the font lacks `smcp` | §2.1.9, §3.2.2 |
 | MT-ZOOM-RANGE | LOW | Fluid range over 1.4× (MEDIUM over 2.5×, the zoom heuristic) | §3.1.1 |
 | MT-ZOOM-GROWTH | LOW | Heading or reading text grows under 1.6× at 200% zoom on a 1280px window, as a body size stepped up by a media query does (house bar, not WCAG) | §3.1.1 (house) |
@@ -150,7 +150,7 @@ Static rules come from `scripts/lint-css.js`; rendered rules from
 | MT-PHYSICAL | LOW | Physical sides (`margin-left`, `text-align: right`...) in text layout; HIGH with `--rtl`. `left: 50%` with `translate(-50%)` centres and is exempt | `logical-and-language.md` |
 | MT-WIDOWS | LOW | `widows`/`orphans` of 1 (2 is the CSS initial value) | §2.4.8 |
 | MT-FONT-DISPLAY | LOW | `@font-face` without `font-display`, or with `block` or `auto` (text hidden for up to 3 seconds); a face with only `local()` sources and an icon font are exempt. Rendered: the stylesheets the page can read | `taste.md` |
-| MT-HEADING-RUNT | LOW | A heading’s last line is one word (ruby annotations not counted) | §2.4.8 (convention) |
+| MT-HEADING-RUNT | LOW | A heading’s last line is one word (ruby annotations and a ¶ link not counted) | §2.4.8 (convention) |
 | MT-SIZE-COUNT | LOW | More than 8 distinct text sizes on one page | `taste.md` (convention) |
 | MT-MINUS | LOW | Hyphen-minus before a number in text (`-12%`), in the source and in the rendered text | §2.4.6 |
 | MT-RANGE | LOW | Hyphen in a number range (`1990-2004`), in the source and in the rendered text; a name such as `ISO-8859-1` is exempt | punctuation |
@@ -170,13 +170,13 @@ Static rules come from `scripts/lint-css.js`; rendered rules from
 | MT-CONFUSABLE | LOW | Reading face draws I and l alike (ink overlap 0.82 or more, house threshold) | Latin (`screen-and-ui.md`) |
 | MT-FAMILY-COUNT | LOW | More than three typeface families rendered, code excluded | Saltz principle 43 (`screen-and-ui.md`) |
 | MT-PAIR-XHEIGHT | LOW | Heading and text faces 5 to 15% apart in x-height (house bands) | Latin (`screen-and-ui.md`) |
-| MT-HEADING-SPACE | LOW | Space above a section heading (h2 to h6) less than twice the space below it | Latin (`screen-and-ui.md`) |
+| MT-HEADING-SPACE | LOW | Space above a section heading (h2 to h6) less than twice the space below it. Empty elements are passed over, and a heading right under another is left out | Latin (`screen-and-ui.md`) |
 | MT-DARK-HAIRLINE | LOW | Light text on dark under 18px with a stroke thinner than 0.45px (house threshold) | Saltz principle 6 (`screen-and-ui.md`) |
-| MT-ICON-ALIGN | LOW | An icon’s centre more than 1px from the middle of its label’s capitals | Latin (`screen-and-ui.md`) |
+| MT-ICON-ALIGN | LOW | An icon’s centre more than 1px from the middle of its label’s capitals, when the two stand side by side | Latin (`screen-and-ui.md`) |
 | MT-TABULAR | MEDIUM | A table number column whose 1 and 0 differ in width by more than 2% | §3.2.1 (`product-ui.md`) |
 | MT-TRUNCATE | LOW | Text cut by an ellipsis, clip or line clamp with no visible way to read it (a title does not count); HIGH when the cut appears only at 200% zoom (WCAG 1.4.4) | `product-ui.md` |
 | MT-NUM-ALIGN | LOW | A number column of mixed lengths not aligned at the end | convention (`product-ui.md`) |
-| MT-CAPS-TRACKING | LOW | Capitals under 20px with no positive letter-spacing; `text-transform: uppercase` without `letter-spacing` in the source. Cased letters only (caseless scripts have no capitals), one typed word of five capitals or fewer is an acronym, code is exempt | §2.1.6 (`product-ui.md`) |
+| MT-CAPS-TRACKING | LOW | Capitals under 20px with no positive letter-spacing; `text-transform: uppercase` without `letter-spacing` in the source. Cased letters only (caseless scripts have no capitals), one typed word of five capitals or fewer is an acronym, code and identifiers such as `GIT_TRACE` are exempt | §2.1.6 (`product-ui.md`) |
 | MT-CAPS-TEXT | MEDIUM | Running text in capitals: more than 60 capital letters rendered, or `text-transform: uppercase` on a paragraph, list item or quotation in the source. The fix is lower case, not tracking | `taste.md` (`product-ui.md`) |
 | MT-UI-SIZE | LOW | Interface text under 12px (house floor; 0.01px rounding allowed) | house (`product-ui.md`) |
 | MT-FIELD-SIZE | LOW | A text field or `select` under 16px at 375px: Safari on iPhone zooms the page in when it takes focus | reported behaviour (`screen-and-ui.md`) |

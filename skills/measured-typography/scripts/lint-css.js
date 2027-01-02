@@ -70,9 +70,17 @@ function parseCss(source, lineOffset = 0) {
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (quote) {
+      // Spec 0051 FR4: a backslash takes the next character with it, and a line end closes a string left open.
+      if (c === '\\' && i + 1 < text.length) {
+        const next = text[i + 1] === '\r' && text[i + 2] === '\n' ? '\r\n' : text[i + 1];
+        buf += c + next;
+        i += next.length;
+        if (next.endsWith('\n')) line++;
+        continue;
+      }
       if (c === '\n') line++;
       buf += c;
-      if (c === quote && text[i - 1] !== '\\') quote = null;
+      if (c === quote || c === '\n') quote = null;
       continue;
     }
     if (c === '"' || c === "'") { quote = c; buf += c; continue; }
@@ -182,13 +190,75 @@ const READING_ELEMENT = /(^|[\s,>+~(])(body|p|li|dd|blockquote|article|main)\b/i
 // and neither is a control or a mark named after the text it serves (.copy-button, .post-icon).
 const READING_WORD = /^(prose|contents?|posts?|blogpost|entry|entries|docs?|document|copy|reading)$/;
 const CONTROL_WORD = /^(button|btn|icon|badge|toggle|trigger|tooltip)$/;
-// Every part ends in a note marker, whose line height is 0 so that it does not push lines apart.
-const RAISED = /^(?:[^,]*[\s>+~])?(?:sup|sub)(?:[.:#[][^,]*)?(?:,(?:[^,]*[\s>+~])?(?:sup|sub)(?:[.:#[][^,]*)?)*$/i;
 const nameWords = (name) => name.replace(/([a-z\d])([A-Z])/g, '$1-$2').toLowerCase().split(/[^a-z\d]+/).filter(Boolean);
-const isReading = (sel) => READING_ELEMENT.test(sel) || sel.split(/[\s,>+~]+/).some((part) => {
-  const words = nameWords(part);
-  return words.some((w) => READING_WORD.test(w)) && !words.some((w) => CONTROL_WORD.test(w));
-});
+// A selector without what :not(), :has() and the :nth- pseudo-classes hold, which is not what is styled, and with
+// the spaces, commas and combinators of its attributes as _, so that it can be split at the others (spec 0051 FR12).
+function plain(sel) {
+  if (!/\[|:(?:not|has|nth-)/i.test(sel)) return sel;
+  let out = '';
+  let quote = '';
+  let attribute = false;
+  let depth = 0; // of the brackets left out
+  for (let i = 0; i < sel.length; i++) {
+    const c = sel[i];
+    if (c === '\\') { if (!depth) out += sel.slice(i, i + 2); i++; continue; }
+    if (quote) { if (c === quote) quote = ''; }
+    else if (c === '"' || c === "'") quote = c;
+    else if (c === '[') attribute = true;
+    else if (c === ']') attribute = false;
+    else if (c === '(' && !attribute && (depth || /:(?:not|has|nth-[a-z-]+)$/i.test(out.slice(-20)))) depth++;
+    else if (c === ')' && !attribute && depth) { depth--; continue; }
+    if (!depth) out += (quote ? /[\s,>+~[\]()]/ : attribute ? /[\s,>+~]/ : /$^/).test(c) ? '_' : c;
+  }
+  return out;
+}
+// The selectors a list stands for, one for each alternative of its :is() and :where(): p:is(.icon, .body) is
+// p:is(.icon) and p:is(.body). A list that stands for too many is split at every comma (spec 0051 FR12).
+function alternatives(sel) {
+  const s = plain(sel);
+  const groups = s.match(/:(?:is|where)\(/gi);
+  if (!groups || groups.length > 8) return s.split(',');
+  let i = 0;
+  let many = false;
+  const read = (inside) => {
+    const all = [];
+    let now = [''];
+    let depth = 0; // of the other brackets
+    while (i < s.length && !many) {
+      const group = /^:(?:is|where)\(/i.exec(s.slice(i, i + 7));
+      if (group) {
+        i += group[0].length;
+        const inner = read(true);
+        i++;
+        many ||= now.length * inner.length > 200;
+        if (!many) now = now.flatMap((n) => inner.map((a) => `${n}${group[0]}${a.trim()})`));
+        continue;
+      }
+      const c = s[i];
+      if (c === ')' && inside && !depth) break;
+      if (c === ',' && !depth) { all.push(...now); now = ['']; i++; continue; }
+      if (c === '(') depth++;
+      else if (c === ')' && depth) depth--;
+      let to = i + (c === '\\' ? 2 : 1);
+      while (to < s.length && !/[:(),\\]/.test(s[to])) to++;
+      const text = s.slice(i, to);
+      now = now.map((n) => n + text);
+      i = to;
+    }
+    return [...all, ...now];
+  };
+  const all = read(false);
+  return many ? s.split(',') : all;
+}
+const subjectOf = (part) => part.trim().split(/[\s>+~]+/).pop();
+// What is styled is the last name of each part: .content .icon is a mark, whatever it sits in (spec 0051 FR12).
+// A class, a role or a slot names a mark; another attribute, such as data-icon or aria-label, only mentions one.
+// In what plain() returns, [class ~= "icon"] is [class__=_"icon"].
+const isControl = (name) => nameWords(name.replace(/\[(?!_*(?:class|id|role|data-slot|data-part|data-component)_*[|^$*]?=)[^\][]*\]/gi, ' ')).some((w) => CONTROL_WORD.test(w));
+const isReading = (sel) => alternatives(sel).some((part) => !isControl(subjectOf(part))
+  && (READING_ELEMENT.test(part) || part.split(/[\s>+~]+/).some((name) => nameWords(name).some((w) => READING_WORD.test(w)) && !isControl(name))));
+// Every part ends in a note marker, whose line height is 0 so that it does not push lines apart.
+const isRaised = (sel) => alternatives(sel).every((part) => /^(?::(?:is|where)\()?(?:sup|sub)(?:[.:#[)]|$)/i.test(subjectOf(part)));
 // A selector whose subject (the last compound of any of its parts) is a paragraph-level reading element.
 const READING_LEAF = /(^|[\s>+~,])(p|li|dd|blockquote)([.:#[][^\s>+~,]*)?\s*(,|$)/i;
 const CONTAINER = /prose|article|main|content|container|wrap|page|body|doc|post|entry|column|(^|[\s,>+~(])p\b/i;
@@ -197,7 +267,7 @@ const CONTAINER = /prose|article|main|content|container|wrap|page|body|doc|post|
 // A property left out here is still checked wherever a font size is set from it.
 const TYPE_WORD = /^(fonts?|text|fs|fz|heading|headline|title|type|typography|h[1-6])$/;
 const EITHER_WORD = /^(sizes?|steps?|scale|display|hero)$/;
-const BOX_WORD = /^(width|height|w|h|gap|space|spacing|margin|padding|inset|offset|gutter|columns?|radius|images?|img|icons?|avatar|logo|container|grid|viewport|context|section|block|inline|breakpoint|screen|border|shadow|indent|leading|tracking|weight|family|color|colour)$/;
+const BOX_WORD = /^(width|height|w|h|gap|space|spacing|margin|padding|inset|offset|gutter|columns?|radius|images?|img|icons?|avatar|logo|container|grid|viewport|context|section|block|inline|breakpoint|screen|top|right|bottom|left|measure|border|shadow|indent|leading|tracking|weight|family|color|colour)$/;
 function isSizeToken(name, uses) {
   const words = nameWords(name).flatMap((w) => (/^(fontsize|textsize)$/.test(w) ? ['font', 'size'] : w));
   if (words.some((w) => BOX_WORD.test(w))) return false;
@@ -282,7 +352,7 @@ function fontShorthand(value) {
     if (fn && !end) return null;
     if (!fn) while (end < value.length && !/[\s/,]/.test(value[end])) end++;
     const token = value.slice(i, end);
-    if (fn || /^[\d.]+(?:[a-z]+|%)$/.test(token)) {
+    if (fn || (/^[\d.]+(?:[a-z]+|%)$/.test(token) && !/(?:deg|grad|rad|turn)$/.test(token))) { // oblique 10deg is no size
       const rest = value.slice(end);
       const lh = /^\s*\/\s*([^\s/]+)\s/.exec(rest);
       return { size: token, lineHeight: lh && !lh[1].includes('(') ? lh[1] : null };
@@ -296,6 +366,11 @@ function fontShorthand(value) {
 // property is defined nowhere: { value, names: [[name, value]] }, or null when one cannot be resolved.
 function resolveVars(value, vars, depth = 0) {
   if (depth > 6 || !vars) return null;
+  // Spec 0051 FR5: each value is worked out once, and one that grows past any real declaration is left unresolved.
+  const memo = (vars.memo ||= new Map());
+  const key = `${depth} ${value}`;
+  if (memo.has(key)) return memo.get(key);
+  memo.set(key, null);
   const names = [];
   let out = '';
   let i = 0;
@@ -319,12 +394,16 @@ function resolveVars(value, vars, depth = 0) {
     }
     if (defs) names.push([name, got]);
     out += value.slice(i, at) + got;
+    if (out.length > 10000) return null;
     i = end + 1;
   }
-  return { value: out + value.slice(i), names };
+  const resolved = { value: out + value.slice(i), names };
+  memo.set(key, resolved);
+  return resolved;
 }
 
-const ICON_FONT = /icon|icomoon|awesome|glyph|fontello|material symbols|feather/i;
+// Lexicon and Rubicon are text faces: "icon" counts as a word of its own, as Icon inside a name, or as "icons".
+const ICON_FONT = { test: (name) => /icons\b|(?<![a-z])icon(?![a-z])|\b(?:octicon|codicon|iconfont)\b|icomoon|awesome|glyph|fontello|material symbols|\bfeather\b/i.test(name) || /[a-z]Icon(?![a-z])/.test(name) };
 
 function lintCss(blocks, file, opts, out) {
   const decls = blocks.flatMap((b) => b.decls);
@@ -353,10 +432,12 @@ function lintCss(blocks, file, opts, out) {
     const hyphenated = b.decls.some((d) => /^(-webkit-)?hyphens$/.test(d.prop) && /auto/.test(d.value));
     // The same value on both physical sides reads the same in either direction.
     const symmetric = new Set();
+    const sides = new Map();
+    for (const d of b.decls) if (!sides.has(d.prop)) sides.set(d.prop, d);
     for (const d of b.decls) {
       const m = /^(.*?)(left|right)(.*)$/.exec(d.prop);
       if (!m || !PHYSICAL.test(d.prop)) continue;
-      const twin = b.decls.find((t) => t.prop === `${m[1]}${m[2] === 'left' ? 'right' : 'left'}${m[3]}`);
+      const twin = sides.get(`${m[1]}${m[2] === 'left' ? 'right' : 'left'}${m[3]}`);
       if (twin && twin.value.trim().toLowerCase() === d.value.trim().toLowerCase()) symmetric.add(d);
     }
     const decls = b.decls.flatMap((d) => {
@@ -389,7 +470,9 @@ function lintCss(blocks, file, opts, out) {
         } else if (TOKEN_CHECKED.test(d.prop) && opts.skipped) opts.unresolved = (opts.unresolved || 0) + 1;
       }
       // A fluid size token is reported at its definition, not again where it is used.
-      const reported = via && via.names.length && via.names.every(([n]) => isSizeToken(n, opts.uses));
+      // Spec 0051 FR6: unless the declaration adds a viewport length of its own.
+      const reported = via && via.names.length && via.names.every(([n]) => isSizeToken(n, opts.uses))
+        && !/\d([dsl]?v[wihb]|vmin|vmax)\b/i.test(withoutVars(d.font ? d.font.value : d.value, via.names));
 
       const sizeish = d.prop === 'font-size' || (d.prop.startsWith('--') && isSizeToken(d.prop, opts.uses));
       const fluidHit = sizeish && !reported && fluid(v, rule, (why) => opts.skipped?.push(`${path.basename(file)}:${d.line} (${d.prop}: ${d.value}): ${why}; measure with page-audit.js`));
@@ -406,7 +489,7 @@ function lintCss(blocks, file, opts, out) {
       if (d.prop === 'line-height' && !HEADING.test(sel) && !/var\(/.test(v)) {
         if (/\d(px|em|rem|%)$/.test(v)) {
           add('MT-LH-LENGTH', 'MEDIUM', d, `${rule} is inherited as a fixed length`, 'a unitless value, for example 1.5');
-        } else if (/^[\d.]+$/.test(v) && parseFloat(v) < 1.3 && ((isReading(sel) && !RAISED.test(sel)) || isRoot)) {
+        } else if (/^[\d.]+$/.test(v) && parseFloat(v) < 1.3 && ((isReading(sel) && !isRaised(sel)) || isRoot)) {
           add('MT-LH-TIGHT', 'MEDIUM', d, `${rule} on reading text`, 'about 1.4 to 1.6 for body text');
         }
       }
@@ -466,12 +549,13 @@ const blank = (s) => s.replace(/[^\n]/g, ' ');
 const upTo = (source, mark) => source.slice(0, source.lastIndexOf(mark) + mark.length);
 
 function pairs(source, opening, closer) {
-  const lower = source.toLowerCase();
+  const lower = source.replace(/[A-Z]+/g, (s) => s.toLowerCase()); // a Turkish İ grows in toLowerCase, which would shift every place after it
   const found = [];
   const missing = new Set();
   opening.lastIndex = 0;
   for (let m; (m = opening.exec(source));) {
     const end = closer(m);
+    if (!end) continue;
     if (missing.has(end)) continue;
     const at = lower.indexOf(end, m.index + m[0].length);
     if (at < 0) { missing.add(end); continue; }
@@ -487,24 +571,32 @@ function blankPairs(source, found) {
   for (const p of found) { out += source.slice(from, p.from) + blank(source.slice(p.from, p.to)); from = p.to; }
   return out + source.slice(from);
 }
-const blankCode = (source) => blankPairs(source, pairs(source, /<(script|style|code|pre|kbd|samp|tt|textarea)\b/gi, (m) => `</${m[1].toLowerCase()}>`));
-const blankComments = (source) => blankPairs(source, pairs(source, /<!--/g, () => '-->'));
+// An attribute value is passed over, because a "<!--" in one opens no comment.
+const VALUE = '=\\s{0,9}(?:"(?:[^"<]|<(?!/?(?:script|style)))*"|\'(?:[^\'<]|<(?!/?(?:script|style)))*\')';
+const opens = (tags) => new RegExp(`${VALUE}|<!--|${tags}`, 'gi');
+const closerOf = (m) => (m[0][0] === '=' ? null : m[1] ? `</${m[1].toLowerCase()}>` : '-->');
+// What opens first wins: a comment that names a tag opens no element, and a script that holds "<!--" no comment.
+const blankCode = (source) => blankPairs(source, pairs(source, opens('<(script|style|code|pre|kbd|samp|tt|textarea)\\b'), closerOf));
+// Spec 0051 FR3: the tags a browser sees, without those in comments and scripts.
+const shownTags = (source) => [...upTo(blankPairs(source, pairs(source, opens('<(script|style)\\b'), closerOf)
+  .map((p) => (p.open[1] ? { ...p, from: source.indexOf('>', p.inner) + 1 } : p))), '>').matchAll(/<([a-z][\w-]*)(?![\w-])[^>]*>/gi)];
+const attribute = (tag, name) => { const m = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag); return m && (m[1] ?? m[2] ?? m[3]); };
+const linkedSheets = (source) => shownTags(source).filter((m) => m[1].toLowerCase() === 'link' && /\bstylesheet\b/i.test(attribute(m[0], 'rel') || ''))
+  .map((m) => attribute(m[0], 'href')).filter(Boolean);
+// A value a template fills in later ({{ lang }}, <?= $lang ?>, ${lang}).
+const TEMPLATED = /\{\{|\{%|<[%?]|\$\{|^\{/;
 
 // The <style> elements of a page or component: their attributes, CSS and where the CSS starts.
-const styleBlocks = (source) => pairs(upTo(source, '>'), /<style\b([^>]*)>/gi, () => '</style>')
-  .map((p) => ({ attrs: p.open[1], css: source.slice(p.inner, p.close), at: p.inner }));
+const styleBlocks = (source) => pairs(upTo(source, '>'), opens('<script\\b|<style\\b([^>]*)>'), (m) => (m[0][0] === '=' ? null : m[0] === '<!--' ? '-->' : m[1] === undefined ? '</script>' : '</style>'))
+  .filter((p) => p.open[1] !== undefined).map((p) => ({ attrs: p.open[1], css: source.slice(p.inner, p.close), at: p.inner }));
 
 function lintHtml(source, file, opts, out) {
   const lineAt = lineIndex(source);
   for (const b of styleBlocks(source)) lintCss(parseCss(b.css, lineAt(b.at) - 1), file, opts, out);
-  const tags = [...upTo(source, '>').matchAll(/<([a-z][\w-]*)(?![\w-])[^>]*>/gi)];
+  const tags = shownTags(source);
   const named = (name) => tags.filter((m) => m[1].toLowerCase() === name);
   // Spec 0025 R15: the linter reads what is in the file; the stylesheets it links are named, not followed.
-  const links = named('link')
-    .filter((m) => /\srel\s*=\s*["']?[^"'>]*stylesheet/i.test(m[0]))
-    .map((m) => /\shref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(m[0]))
-    .map((h) => h && (h[1] ?? h[2] ?? h[3]))
-    .filter(Boolean);
+  const links = linkedSheets(source);
   if (links.length) opts.skipped.push(`stylesheets linked from ${path.basename(file)} (${links.join(', ')}): lint them directly, or run page-audit.js --lite, which follows local ones`);
   // Spec 0046 AX1: the attributes come in any order, quoted or not; the last viewport meta is in force.
   const meta = named('meta').filter((m) => /\sname\s*=\s*["']?viewport\b/i.test(m[0])).pop();
@@ -525,9 +617,10 @@ function lintHtml(source, file, opts, out) {
     const value = (lang[1] ?? lang[2] ?? lang[3]).trim();
     // An empty lang means "unknown language", valid on any element but <html>, which L1 reports.
     if (/^(script|style|template)$/i.test(m[1]) || !value || isLanguageTag(value)) continue;
+    if (TEMPLATED.test(value)) { opts.skipped?.push(`lang in ${path.basename(file)}: a template fills it in (${value}); check the finished page`); continue; }
     out.push({ rule: 'MT-LANG', severity: /^html$/i.test(m[1]) ? 'HIGH' : 'MEDIUM', file, line: lineAt(m.index), measured: `lang="${value}" on <${m[1].toLowerCase()}> is not a language tag`, fix: languageTagFix(value) });
   }
-  const words = blankComments(blankCode(source));
+  const words = blankCode(source);
   const closed = upTo(words, '>');
   const text = (closed
     // Spec 0041 I3: a block's tag leaves a paragraph separator, so each block is read on its own.
@@ -573,7 +666,7 @@ const BACKWARDS = /(?<![\p{L}\d‘’])‘(?:\d\ds?(?![\p{L}\d])|(?:tis|twas|til
 // The mark opens a real quotation when one closes after it in the same block. A plural possessive
 // (artists’) looks the same as a closing quote, so it counts as one: a missed slip, not a false one.
 const quotationAt = (text, m) => !m[0].endsWith('’') && /’(?![\p{L}\d])/u.test(text.slice(m.index + m[0].length).split(BLOCK_END)[0]);
-const ENDS_QUOTE = /^"[ \t]*(?:[.,;:!?)\]](?!\S*")|\u2029|$)/;
+const ENDS_QUOTE = /^"[ \t]*(?:[.,;:!?)\]](?!\S{0,200}")|\u2029|$)/;
 // Spec 0048 LA6: one hyphen with a space on each side, between words of a sentence. A list bullet has no
 // word before it on its line, a title (Name - Site) goes on with a capital or ends without a full stop, and
 // a subtraction has single letters, figures or one word on a side.
@@ -675,6 +768,7 @@ function textFindings(source) {
       if (rule === 'MT-RANGE' && /\d{4}-\d{2}-\d{2}/.test(text.slice(Math.max(0, m.index - 5), m.index + 12))) continue;
       // A leading zero (040-123) is a phone or code fragment, and a numbered standard (ISO 8601-1) is a name.
       if (rule === 'MT-RANGE' && (/^0\d|-0\d|^\d+\.\d+-(?:19|20)\d\d$/.test(m[0]) || /\b(?:[A-Z]{2,5}|iso|iec|ieee)\s?$/.test(text.slice(Math.max(0, m.index - 8), m.index)))) continue;
+      if (rule === 'MT-RANGE' && /^\d{3}-\d{4}$/.test(m[0]) && /\b(?:call|dial|ring|tel|telephone|phone|fax)\b[^.\n]{0,20}$/i.test(text.slice(Math.max(0, m.index - 32), m.index))) continue; // spec 0051 FR12
       // 0x1F is a hex number, 680x0 and 80x86 are families of processors.
       if (what.startsWith('x for') && /^0[xX]|[xX]0$|^80[xX]8[67]$/.test(m[0])) continue;
       if (re === SPACED_HYPHEN && !dashAt(text, m)) continue;
@@ -716,7 +810,8 @@ function stripLineComments(text, { slashSlash = true } = {}) {
     const c = text[i];
     if (quote) {
       out += c;
-      if (c === quote && text[i - 1] !== '\\') quote = null;
+      if (c === '\\' && i + 1 < text.length) { out += text[++i]; if (text[i] === '\r' && text[i + 1] === '\n') out += text[++i]; }
+      else if (c === quote || c === '\n') quote = null;
       continue;
     }
     if (inUrl) {
@@ -817,26 +912,84 @@ function closing(source, open) {
   return -1;
 }
 
+// A value without the var() of these names, [[name, value]]. Their fallbacks are not used; that of another name is kept.
+function withoutVars(value, names) {
+  let out = '';
+  let from = 0;
+  for (const m of value.matchAll(/var\(\s*(--[\w-]+)/g)) {
+    if (m.index < from || !names.some(([n]) => n === m[1])) continue;
+    const end = closing(value, m.index + 3);
+    if (end < 0) break;
+    out += value.slice(from, m.index);
+    from = end + 1;
+  }
+  return out + value.slice(from);
+}
+
+// An expression with its comments as spaces, so that every place in it stays the same. A / after an operator or an
+// opening bracket starts a regular expression, in which // is no comment.
+const withoutComments = (expr) => (/\/[/*]/.test(expr)
+  ? expr.replace(/"[^"\\]*(?:\\[^][^"\\]*)*"?|'[^'\\]*(?:\\[^][^'\\]*)*'?|`[^`\\]*(?:\\[^][^`\\]*)*`?|(?<=(?:^|[(,=:[!&|?{};+])\s*)\/(?![/*])(?:[^\\/[\n]|\\.|\[(?:[^\]\\\n]|\\.){0,200}\]){1,500}\/|\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)/g, (m) => (/^\/[/*]/.test(m) ? m.replace(/[^\n]/g, ' ') : m))
+  : expr);
+
+// The part of a class call's arguments whose classes stand on their own when text stands against the call on the
+// left, the right or both: [from, to]. Only an argument that is a plain string is sure to be there, so what follows
+// the first word of the first one is clear of the left, and what precedes the last word of the last one of the right.
+function clearOf(args, left, right) {
+  const text = withoutComments(args);
+  const sure = []; // the words of the plain strings
+  for (let i = 0, from = 0; i <= text.length; i++) {
+    if (i === text.length || text[i] === ',') {
+      const m = /^\s*(["'`])([^"'`$\\]*)\1\s*$/.exec(text.slice(from, i));
+      if (m) sure.push(...wordsAt(m[2], from + text.slice(from, i).indexOf(m[1]) + 1));
+      from = i + 1;
+    } else if (/["'`]/.test(text[i])) {
+      const quote = text[i];
+      for (i++; i < text.length && text[i] !== quote; i++) if (text[i] === '\\') i++;
+    } else if (/[({[]/.test(text[i])) {
+      const end = closing(text, i);
+      if (end < 0) break;
+      i = end;
+    }
+  }
+  if (!sure.length) return [0, 0];
+  const last = sure[sure.length - 1];
+  return [left ? sure[0][1] + sure[0][0].length : 0, right ? last[1] : args.length];
+}
+
 // Class names inside an expression: string literals, quoted and bare object keys, and the static parts
-// of template literals. A token that touches an interpolation is partial and left out.
-function classTokens(expr) {
+// of template literals, each with its place in the expression. A token that touches an interpolation is partial
+// and left out.
+const wordsAt = (text, at) => Array.from(text.matchAll(/\S+/g), (w) => [w[0], at + w.index]);
+function classTokens(source) {
+  const expr = withoutComments(source);
   const tokens = [];
+  const unread = []; // where the ${...} parts are, and whether text stands against its left and its right
   let dynamic = false;
   for (const m of expr.matchAll(/"([^"\\]*)"|'([^'\\]*)'|`([^`\\]*)`|[{,]\s*([a-zA-Z][\w-]*)\s*:/g)) {
-    if (m[4]) { tokens.push(m[4]); continue; }
+    if (m[4]) { tokens.push([m[4], m.index + m[0].indexOf(m[4])]); continue; }
     const text = m[1] ?? m[2] ?? m[3] ?? '';
     if (m[3] !== undefined && text.includes('${')) {
       dynamic = true;
-      const parts = text.split(/\$\{[^}]*\}/);
-      parts.forEach((part, i) => {
-        const words = part.split(/\s+/);
+      const parts = [];
+      let from = 0;
+      for (let at = text.indexOf('${'); at >= 0; at = text.indexOf('${', from)) {
+        // An object in the part has braces of its own; a part whose end is not found goes on to the end of the text.
+        const end = closing(text, at + 1);
+        parts.push([text.slice(from, at), from]);
+        from = end < 0 ? text.length : end + 1;
+        unread.push([m.index + 1 + at, m.index + 1 + from, /\S/.test(text[at - 1] ?? ''), /\S/.test(text[from] ?? '')]);
+      }
+      parts.push([text.slice(from), from]);
+      parts.forEach(([part, at], i) => {
+        const words = wordsAt(part, m.index + 1 + at);
         if (i > 0 && !/^\s/.test(part)) words.shift();
         if (i < parts.length - 1 && !/\s$/.test(part)) words.pop();
         tokens.push(...words);
       });
-    } else tokens.push(...text.split(/\s+/));
+    } else tokens.push(...wordsAt(text, m.index + 1));
   }
-  return { tokens: tokens.filter((t) => /^[!-]?[\w[\]().:/%#-]+$/.test(t)), dynamic };
+  return { tokens: tokens.filter(([t]) => /^[!-]?[\w[\]().:/%#-]+$/.test(t)), dynamic, unread };
 }
 
 const CLASS_CALL = /\b(?:cn|clsx|classnames|classNames|cva|twMerge|twJoin)\(/g;
@@ -848,13 +1001,15 @@ function lintTailwind(source, file, opts, out) {
     const m = open >= 0 && /^<([a-zA-Z][\w.-]*)/.exec(source.slice(open, open + 40));
     return m ? m[1].toLowerCase() : '?';
   };
+  const placed = (tokens, from) => tokens.map(([t, at]) => [t, from + at]);
   let dynamic = false;
   const handled = [];
   const lists = [];
   // 1. Literal attributes: class="...", className="...", className={"..."}, className={`...`} without ${}.
   const ATTR = /<([a-zA-Z][\w.-]*)(?![\w.-])[^<]*?(?<![:\w-])class(?:Name)?\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*(?:"([^"]*)"|'([^']*)'|`([^`$]*)`)\s*\})/g;
   for (const m of source.matchAll(ATTR)) {
-    lists.push({ tag: m[1].toLowerCase(), raw: (m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? '').split(/\s+/).filter(Boolean), at: m.index + m[0].search(/class(Name)?\s*=/) });
+    const text = m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? '';
+    lists.push({ tag: m[1].toLowerCase(), raw: wordsAt(text, m.index + m[0].lastIndexOf(text)), at: m.index + m[0].search(/class(Name)?\s*=/), end: m.index + m[0].length });
   }
   // 2. Expression attributes: className={...}, class={...}, class:list={...}, Vue :class="..." and v-bind:class="...".
   for (const m of source.matchAll(/(?<![\w-])(className|class|class:list|:class|v-bind:class)\s*=\s*([{"])/g)) {
@@ -871,35 +1026,81 @@ function lintTailwind(source, file, opts, out) {
       expr = source.slice(open + 1, end);
       if (/^\s*(["'])[^"'`]*\1\s*$/.test(expr) || /^\s*`[^`$]*`\s*$/.test(expr)) continue; // literal, read above
     }
-    handled.push([open, end]);
     const t = classTokens(expr);
+    const tag = tagBefore(m.index);
+    const list = { tag, raw: placed(t.tokens, open + 1), at: m.index, end };
+    handled.push({ open, end, list, unread: t.unread.map(([a, b, ...joined]) => [open + 1 + a, open + 1 + b, ...joined]) });
     dynamic ||= t.dynamic;
-    lists.push({ tag: tagBefore(m.index), raw: t.tokens, at: m.index });
+    lists.push(list);
   }
   // 3. Svelte class:name={...} directives.
   for (const m of source.matchAll(/(?<![\w-])class:(?!list\b)([\w[\]().:/%#-]+?)(?==|\s|\/?>)/g)) {
-    lists.push({ tag: tagBefore(m.index), raw: [m[1]], at: m.index });
+    lists.push({ tag: tagBefore(m.index), raw: [[m[1], m.index]], at: m.index });
   }
   // 4. cn(), clsx() and friends anywhere else, such as a constant built before the JSX.
+  // A call inside another is read with it, unless it is in a ${...} part; there, one of up to 2,000 characters is read,
+  // as part of the list around it. Where text stands against the part, as in card--${...}, a class that may join it is left out.
+  let read = 0;
+  let inner = 0;
+  let unread = [];
+  let around; // the list of the call that `read` ends
   for (const m of source.matchAll(CLASS_CALL)) {
     const open = m.index + m[0].length - 1;
-    if (handled.some(([a, b]) => open > a && open < b)) continue;
-    const end = closing(source, open);
-    if (end < 0) continue;
+    if (open < inner) continue;
+    let part; // the ${...} part that the call is in
+    if (open < read) {
+      while (unread.length && unread[0][1] <= open) unread.shift();
+      if (!unread.length || unread[0][0] > open) continue;
+      part = unread[0];
+    }
+    const attribute = handled.find((h) => open > h.open && open < h.end);
+    if (attribute) {
+      part = attribute.unread.find(([a, b]) => open > a && open < b);
+      if (!part) continue;
+    }
+    const nested = attribute || open < read;
+    if (nested) { // what the part holds without its comments, and where its first and last + or ` are
+      part.code ??= withoutComments(source.slice(part[0], part[1]));
+      if (part.code[open - part[0]] !== '(') continue;
+      part.first ??= part.code.search(/[+`]/);
+      part.last ??= Math.max(part.code.lastIndexOf('+'), part.code.lastIndexOf('`'));
+    }
+    const end = nested ? open + closing(source.slice(open, open + 2000), 0) : closing(source, open);
+    if (end <= open) continue;
     const t = classTokens(source.slice(open + 1, end));
     dynamic ||= t.dynamic;
-    lists.push({ tag: '?', raw: t.tokens, at: m.index });
+    if (nested) {
+      inner = end;
+      // In clsx("b") + "--on" and clsx("b").concat("--on") what the call gives is joined inside the part.
+      const inside = part.last > end - part[0] || (part.first >= 0 && part.first < open - part[0]) || /^\s*\??\./.test(source.slice(end + 1, end + 40));
+      const left = part[2] || inside;
+      const right = part[3] || inside;
+      const [from, to] = left || right ? clearOf(source.slice(open + 1, end), left, right) : [0, Infinity];
+      (attribute ? attribute.list : around).raw.push(...placed(t.tokens.filter(([, at]) => at >= from && at < to), open + 1));
+    } else {
+      read = end;
+      unread = t.unread.map(([a, b, ...joined]) => [open + 1 + a, open + 1 + b, ...joined]);
+      around = { tag: '?', raw: placed(t.tokens, open + 1), at: m.index, end };
+      lists.push(around);
+    }
   }
   if (dynamic) opts.skipped?.push(`${path.basename(file)}: interpolated parts of class expressions (\${...} in template literals) are not read`);
-  for (const l of lists) checkClasses(l.tag, l.raw, lineAt(l.at), file, opts, out);
+  for (const l of lists) checkClasses(l, lineAt, file, opts, out);
 }
 
-function checkClasses(tag, raw, line, file, opts, out) {
+// A list is { tag, raw: [[class, index]], at, end }. A finding is on the line of its class. One that also depends
+// on the other classes of the list is kept by --diff when any line of the list changed (spec 0051 FR17).
+function checkClasses({ tag, raw: placed, at, end = at }, lineAt, file, opts, out) {
+  const raw = placed.map(([c]) => c);
+  const start = lineAt(at);
+  const all = Array.from({ length: lineAt(end) - start + 1 }, (_, i) => start + i);
   // Spec 0030 X5: variants end at the last colon outside square brackets (text-[length:5vw] keeps its colon).
   const utility = (c) => { let depth = 0; let cut = -1; for (let i = 0; i < c.length; i++) { if (c[i] === '[') depth++; else if (c[i] === ']') depth--; else if (c[i] === ':' && depth === 0) cut = i; } return c.slice(cut + 1); };
   const base = raw.map((c) => utility(c).replace(/^!/, ''));
   const has = (c) => base.includes(c);
-  const add = (rule, severity, measured, fix) => out.push({ rule, severity, file, line, measured, fix });
+  let line = start; // of the class that is looked at
+  const lineOf = (c) => lineAt(placed[base.indexOf(c)][1]);
+  const add = (rule, severity, measured, fix, on) => out.push({ rule, severity, file, line, ...(on ? { on } : {}), measured, fix });
   const reading = READING_TAG.test(tag);
   const label = tag === '?' ? 'class list' : `<${tag}> class`;
   // Physical utilities on both sides with the same value, or left-1/2 pulled back by -translate-x-1/2, read the same in either direction.
@@ -908,13 +1109,17 @@ function checkClasses(tag, raw, line, file, opts, out) {
     .replace(/^(border|rounded)-([lr])(-|$)/, (x, a, side, rest) => `${a}-${side === 'l' ? 'r' : 'l'}${rest}`);
   const neutral = (b) => (twinOf(b) !== b && base.includes(twinOf(b))) || (/^(left|right)-1\/2$/.test(b) && base.some((t) => /^-translate-x-1\/2$/.test(t)));
 
-  if (has('text-justify') && !has('hyphens-auto')) add('MT-JUSTIFY', 'MEDIUM', `${label} text-justify without hyphens-auto`, 'text-start, or hyphens-auto on a wide measure');
+  if (has('text-justify') && !has('hyphens-auto')) {
+    line = lineOf('text-justify');
+    add('MT-JUSTIFY', 'MEDIUM', `${label} text-justify without hyphens-auto`, 'text-start, or hyphens-auto on a wide measure', all);
+  }
   base.forEach((b, i) => {
+    line = lineAt(placed[i][1]);
     const size = /^text-\[(.+)\]$/.exec(b);
-    const hit = size && fluid(size[1].replace(/_/g, ' ').replace(/^length:/, ''), `${label} ${raw[i]}`, (why) => opts.skipped?.push(`${path.basename(file)}:${line} (${raw[i]}): ${why}`));
+    const hit = size && fluid(size[1].replace(/_/g, ' ').replace(/^length:/, ''), `${label} ${raw[i]}`, (why) => opts.skipped?.push(`${path.basename(file)}:${start} (${raw[i]}): ${why}`));
     if (hit) add(...hit);
     const logical = logicalClass(b);
-    if (logical && !neutral(b)) add('MT-PHYSICAL', opts.rtl ? 'HIGH' : 'LOW', `${label} ${raw[i]}`, `${raw[i].replace(b, logical)} (the logical utility)`);
+    if (logical && !neutral(b)) add('MT-PHYSICAL', opts.rtl ? 'HIGH' : 'LOW', `${label} ${raw[i]}`, `${raw[i].replace(b, logical)} (the logical utility)`, all);
     const ls = /^tracking-\[(-?[\d.]+)px\]$/.exec(b);
     if (ls && parseFloat(ls[1]) !== 0) add('MT-LS-PX', 'LOW', `${label} ${raw[i]}`, `tracking-[${+(parseFloat(ls[1]) / 16).toFixed(3)}em]`);
     const ch = /^max-w-\[([\d.]+)ch\]$/.exec(b);
@@ -929,7 +1134,8 @@ function checkClasses(tag, raw, line, file, opts, out) {
     if (reading && /^leading-(none|tight)$/.test(b)) add('MT-LH-TIGHT', 'MEDIUM', `${label} ${raw[i]} on reading text`, 'leading-relaxed (1.625) or leading-normal (1.5) for body text');
   });
   if (has('uppercase') && !base.some((b) => /^tracking-(wider|widest|\[|\()/.test(b))) {
-    add('MT-CAPS-TRACKING', 'LOW', `${label} uppercase without enough tracking (tracking-wide is 0.025em, under 5%)`, 'tracking-wider (0.05em) or tracking-[0.06em]');
+    line = lineOf('uppercase');
+    add('MT-CAPS-TRACKING', 'LOW', `${label} uppercase without enough tracking (tracking-wide is 0.025em, under 5%)`, 'tracking-wider (0.05em) or tracking-[0.06em]', all);
   }
 }
 
@@ -1096,7 +1302,8 @@ function changedLines(file, ref) {
   }
   // Spec 0049 SD1: colour or an outside diff tool set in the reader's git settings would leave no line to read,
   // and every finding would be dropped as unchanged.
-  const diff = execFileSync('git', ['diff', '--no-color', '--no-ext-diff', '--no-textconv', '-U0', ref, '--', file], { encoding: 'utf8' });
+  // Spec 0051 FR1: --text, because git shows no lines of a file it takes for binary or is told not to diff.
+  const diff = execFileSync('git', ['diff', '--text', '--no-color', '--no-ext-diff', '--no-textconv', '-U0', ref, '--', file], { encoding: 'utf8', maxBuffer: 2 ** 30 });
   const lines = new Set();
   for (const m of diff.matchAll(/^@@ -\S+ \+(\d+)(?:,(\d+))? @@/gm)) {
     const count = m[2] === undefined ? 1 : Number(m[2]);
@@ -1124,7 +1331,12 @@ function lint(targets, options = {}) {
     lintFile(file, src, opts, out);
     if (opts.diff) {
       const changed = changedLines(file, opts.diff);
+      const lists = new Map(); // whether a list of classes changed, looked up once for all its findings
       const touched = (f) => {
+        if (f.on) {
+          if (!lists.has(f.on)) lists.set(f.on, f.on.some((l) => changed.has(l)));
+          return lists.get(f.on);
+        }
         for (let l = f.line; l <= (f.endLine || f.line); l++) if (changed.has(l)) return true;
         return false;
       };
@@ -1134,7 +1346,7 @@ function lint(targets, options = {}) {
   findings = findings.sort((a, b) => ORDER[a.severity] - ORDER[b.severity] || a.rule.localeCompare(b.rule) || a.file.localeCompare(b.file) || a.line - b.line);
   // Spec 0030 X7: a file outside the working directory is named by its absolute path, not a chain of ../.
   const shown = (file) => { const rel = path.relative(process.cwd(), file); return !rel || rel.startsWith('..') ? path.resolve(file) : rel; };
-  for (const f of findings) f.location = `${shown(f.file)}:${f.line}`;
+  for (const f of findings) { f.location = `${shown(f.file)}:${f.line}`; delete f.on; }
   if (opts.unresolved) opts.skipped.push(`${opts.unresolved} declaration${opts.unresolved === 1 ? '' : 's'} of font-size, line-height or letter-spacing whose custom property has several values or none in the linted files`);
   // Spec 0034 CJ1: a run that read nothing has checked nothing, and says so.
   const read = files.filter((file) => !/\.sass$/i.test(file)).length;
@@ -1213,4 +1425,4 @@ if (require.main === module) {
   process.stdout.write(`${opts.json ? JSON.stringify(report, null, 2) : toMarkdown(report)}\n`, () => process.exit(report.verdict === 'Nothing checked' ? 2 : report.findings.some((f) => f.severity === 'HIGH') ? 1 : 0));
 }
 
-module.exports = { parseCss, evaluator, zoomProfile, lint, toMarkdown, verdictOf, textFindings, isLanguageTag, languageTagFix, blocksZoom };
+module.exports = { parseCss, evaluator, zoomProfile, lint, toMarkdown, verdictOf, textFindings, isLanguageTag, languageTagFix, blocksZoom, linkedSheets, ICON_FONT };

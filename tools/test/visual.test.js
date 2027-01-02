@@ -68,6 +68,19 @@ test('VP2 the report names its source and day, counts its groups and points to n
   assert.doesNotMatch(REPORT, /scripts\//);
 });
 
+test('VP2 the fixes the audit prints reach the reader without a script, a query or a folder', () => {
+  const printed = ['page-audit.js', 'lint-css.js'].flatMap((f) => read(`skills/measured-typography/scripts/${f}`).split('\n'))
+    .filter((l) => /\badd\(|const fix =|return \['MT-/.test(l)).flatMap((l) => l.match(/'(?:[^'\\]|\\.)*'|`[^`]*`/g) || [])
+    .map((s) => s.slice(1, -1)).filter((s) => /\.(?:js|py)\b/.test(s));
+  assert.ok(printed.length >= 4, `${printed.length}`);
+  const given = [...printed, 'the image at https://me:pw@example.com/a/b.jpg?token=1 and file:///Users/someone/secret%20client/b.png', 'styles (https://example.com/s.css?v=1;token=example, x), then', 'Apps with Node.js (broken.js documentation) here'];
+  const page = html({ findings: given.map((fix) => ({ severity: 'LOW', rule: 'MT-QUOTES', location: 'p', measured: 'x', fix })), notVerified: [] }, { name: 'A', source: 'a', date: new Date(2027, 0, 2), pictures: [] });
+  assert.doesNotMatch(page, /(?<!Node|broken)\.(?:js|py)\b|token|someone|secret|me:pw/);
+  assert.match(page, /example\.com\/a\/b\.jpg and b\.png/);
+  assert.match(page, /styles \(example\.com\/s\.css, x\), then/);
+  assert.match(page, /Apps with Node\.js \(broken\.js documentation\) here/);
+});
+
 test('VP2 a source leaves out folders, queries and sign-in details', () => {
   assert.equal(source('file:///Users/someone/secret%20client/my%20page.html'), 'my page.html');
   assert.equal(source('file:///a/100%.html'), '100%.html');

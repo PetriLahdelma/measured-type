@@ -27,7 +27,7 @@ function isLive(file) {
 // Spec 0044 HS2: American forms and the British ones. "License" and -ize are left alone on purpose.
 const SPELLING = [
   [/\bcolor(s|ed|ing|less|ful)?\b/gi, 'colour$1'], [/\bgray(s|ed|ish|scale)?\b/gi, 'grey$1'], [/\bcenter(s|ed)?\b/gi, (m, e) => ({ s: 'centres', ed: 'centred' }[e] || 'centre')],
-  [/\bcentering\b/gi, 'centring'], [/\bcatalog(s|ed)?\b/gi, 'catalogue$1'], [/\bbehavior(s|al)?\b/gi, 'behaviour$1'], [/\b(neighbor|favor|honor|labor|flavor|harbor)(s|ed|ing|hood|ite|able)?\b/gi, (m, a, b = '') => `${a.slice(0, -1)}ur${b}`],
+  [/\bcentering\b/gi, 'centring'], [/\bcatalog(s|ed|ing)?\b/gi, (m, e = '') => ({ ed: 'catalogued', ing: 'cataloguing' }[e.toLowerCase()] || `catalogue${e}`)], [/\bbehavior(s|al)?\b/gi, 'behaviour$1'], [/\b(neighbor|favor|honor|labor|flavor|harbor)(s|ed|ing|hood|ite|able)?\b/gi, (m, a, b = '') => `${a.slice(0, -1)}ur${b}`],
   [/\b(defen|offen)se\b/gi, '$1ce'], [/\b(label|model|travel|cancel|level)(ed|ing)\b/gi, '$1l$2'], [/\bmath\b/gi, 'maths'], [/\bfulfill\b/gi, 'fulfil'], [/\bartifact(s)?\b/gi, 'artefact$1'],
 ];
 

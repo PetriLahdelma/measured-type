@@ -32,6 +32,8 @@ test('HS2 an American spelling is an error that names the British one; license a
   const f = checkText('Gray text, centered, in one color.\n', { live: true });
   assert.deepEqual(f.map((x) => x.rule), ['spelling', 'spelling', 'spelling']);
   assert.ok(/grey/.test(f[0].message) && /centred/.test(f[1].message) && /colour/.test(f[2].message), JSON.stringify(f));
+  const c = checkText('It was cataloged, she is cataloging, two catalogs.\n', { live: true }); // spec 0050 RV4
+  assert.deepEqual(c.map((x) => x.message.split('here ')[1]), ['catalogued', 'cataloguing', 'catalogues']);
   assert.deepEqual(live('The license covers synthesized bold, grey text and a centred colour.\n'), []);
   assert.deepEqual(live('Use `color: gray` and `text-align: center`.\n'), []);
 });

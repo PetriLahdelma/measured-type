@@ -13,7 +13,7 @@ const CLI = path.join(ROOT, 'tools', 'cli.js');
 const read = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const PLAIN = require('../plain.js');
 const { html, summary } = require('../report.js');
-const { target, launch } = require('../cli.js');
+const { target, launch, pictures } = require('../cli.js');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-cli-'));
 test.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -39,12 +39,14 @@ test('CL1 the command writes a readable report, prints a summary and exits 0', (
 
 test('CL1 the report passes the skill\'s own audit with nothing above LOW, with a long address in it', async () => {
   // A stylesheet the page cannot read is named in full under "Not checked".
-  const folder = path.join(tmp, 'afolderwithalongname'.repeat(4));
-  fs.mkdirSync(folder);
-  fs.writeFileSync(path.join(folder, 'style.css'), 'body { color: #222 }');
-  fs.writeFileSync(path.join(folder, 'page.html'), fs.readFileSync(PAGE, 'utf8').replace('<style>', '<link rel="stylesheet" href="style.css"><style>'));
+  const folder = fs.mkdtempSync(path.join(tmp, 'afolder-'));
+  const sheet = `${'astylesheetwithalongname'.repeat(4)}.css`;
+  fs.writeFileSync(path.join(folder, sheet), 'body { color: #222 }');
+  fs.writeFileSync(path.join(folder, 'page.html'), fs.readFileSync(PAGE, 'utf8').replace('<style>', `<link rel="stylesheet" href="${sheet}"><style>`));
   run(path.join(folder, 'page.html'), '--out', 'own.html');
-  assert.match(fs.readFileSync(path.join(tmp, 'own.html'), 'utf8'), /afolderwithalongname[^<]*style\.css/);
+  const written = fs.readFileSync(path.join(tmp, 'own.html'), 'utf8');
+  assert.match(written, /astylesheetwithalongname[^<]*\.css/);
+  assert.doesNotMatch(written, /afolder-/);
   const r = spawnSync(process.execPath, [path.join(SKILL, 'scripts', 'page-audit.js'), 'own.html', '--json'], { cwd: tmp, env, encoding: 'utf8', maxBuffer: 1e8 });
   const own = JSON.parse(r.stdout);
   assert.equal(own.mode, 'rendered', 'the report was not opened in a browser');
@@ -103,7 +105,7 @@ test('CL5 without Playwright\'s Chromium the command uses Chrome or Edge, and sa
   const tried = [];
   const only = (channel) => ({ launch: async (o) => { tried.push(o.channel); if (o.channel !== channel) throw new Error('missing'); return 'browser'; } });
   assert.equal(await launch(only('chrome')), 'browser');
-  assert.deepEqual(tried, [undefined, 'chrome']);
+  assert.deepEqual([...new Set(tried)], [undefined, 'chrome']); // each is tried in its sandbox first, except by the root account
   await assert.rejects(launch(only('none')), /install Chrome/);
 });
 
@@ -150,6 +152,13 @@ test('CL1 the summary counts places and says when there is nothing', () => {
   assert.match(summary({ findings: [] }), /nothing to refine/);
 });
 
+test('FR16 a report that has no folder to go to is refused before the page is read', () => {
+  const r = run('page.html', '--out', 'none/report.html');
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /there is no folder none/);
+  assert.match(run('page.html', '--out', 'page.html/report.html').stderr, /there is no folder page\.html/);
+});
+
 test('RB3 a page with a file that never arrives still gets its report and its pictures', async () => {
   const server = require('node:http').createServer((req, res) => {
     if (req.url !== '/') return; // /never is left waiting
@@ -168,4 +177,14 @@ test('RB3 a page with a file that never arrives still gets its report and its pi
   assert.match(report, /still waiting for/);
   assert.equal(report.match(/data:image\/jpeg;base64,/g).length, 2);
   assert.match(run('page.html', '--patience', 'soon').stderr, /--patience needs a number of seconds/);
+});
+
+test('FR14 a page that never answers ends the wait for its pictures', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mt-loop-'));
+  const file = path.join(dir, 'a.html');
+  fs.writeFileSync(file, '<!doctype html><html lang="en"><title>t</title><p>x</p><script>addEventListener("load", () => setTimeout(() => { for (;;); }, 0))</script></html>');
+  const browser = await launch(require(require.resolve('playwright', { paths: [SKILL] })).chromium);
+  try {
+    await assert.rejects(pictures(browser, target(file), 1, 4), /never lets go of the page/);
+  } finally { await browser.close(); fs.rmSync(dir, { recursive: true, force: true }); }
 });

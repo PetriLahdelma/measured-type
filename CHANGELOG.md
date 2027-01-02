@@ -93,11 +93,52 @@ each change has a spec in [`specs/`](specs/).
   `.copyright` for reading text, `ISO-8859-1` for a range, `680x0` for a
   product or the line height of a note marker for a fault, and lets an icon
   font hide its text while it loads.
+- The page audit no longer reports an icon whose words are moved out of sight
+  by `text-indent` (this blocked the page), a ¶ link as a line of a heading, the
+  empty anchor above a heading, a picture stacked over its label, an icon font
+  that hides its text while it loads, a table of contents as running text,
+  justified Arabic or `GIT_TRACE` (spec 0050).
+- A system typeface that the auditing machine lacks, such as Times New Roman on
+  Linux, is listed under Not verified instead of `MT-FONT-FALLBACK` (spec 0050).
+- `MT-REFLOW` names the element whose word runs out of the page instead of
+  “page”, `MT-BOLD-SYNTH` names the typeface that was drawn and ranges in the
+  report have an en dash (spec 0050).
+- The browser that opens a page runs in its sandbox where the system allows one
+  (spec 0050).
+- Three old result files in `evals/` no longer hold a path from the machine that
+  ran them. Their numbers are as they were.
 - `lint-css.js --diff` works when git is set to colour its output always or to
   use an outside diff tool. Both dropped every finding, so the verdict was
   Approve (spec 0049). A ref that starts with a hyphen is refused.
 - A file made to slow the linter down is read in well under two seconds instead
   of up to a minute (spec 0049).
+- `MT-FONT-FALLBACK` finds a web font whose file failed on a machine that has a
+  typeface of the same name, where the page looked right (spec 0050).
+- The linter reads pages with a Turkish dotted capital (İ) at the right places
+  and no longer takes `oblique 10deg` in a `font` shorthand for the size (spec
+  0050).
+- `page-audit.js --baseline --help` checks the page again (spec 0050).
+- Text that hid from the checks is judged (spec 0051): added lines of a file
+  that git does not diff, CSS after `"\\"` or an open string, a viewport length
+  beside a size token, text on a page that scrolls smoothly, running text in a
+  disabled fieldset and an element that fails only on a phone or in the dark
+  beside one of the same name.
+- `lint-css.js --diff` reports a class on any changed line of a list that runs
+  over several lines, where it looked at the first line only (spec 0051).
+- A paragraph selector with `:is(.icon, .body)` is judged for each name in the
+  brackets, whatever their order (spec 0051).
+- A quoted class name in a comment inside `cn()` or `className={...}` is not
+  read as a class (spec 0051).
+- These no longer block a correct page (spec 0051): tags in HTML comments, a
+  `lang` that a template fills in, text on a stroke, a table column, a layer
+  behind it or an inset shadow, a fixed box inside a transformed one, an icon
+  inside reading text and a telephone number.
+- `MT-BOLD-SYNTH` and `MT-ITALIC-SYNTH` name the right one of several web fonts
+  in a stack (spec 0050).
+- A page whose script never stops, whenever it starts, and a click that leads to
+  an error page end the audit with one line (spec 0051).
+- The `measured-type` command refuses a missing `--out` folder before it reads
+  the page, and its report shortens every address in it (spec 0051).
 
 ## 1.11.0 (26 December 2026)
 
