@@ -51,7 +51,7 @@ test('FR3 tags in comments and scripts are not read, and a lang a template fills
   assert.deepEqual(rules('html', page('<!--[if lt IE 9]><html class="ie"><![endif]--><html lang="en">')), []);
   assert.deepEqual(rules('html', page(`<html lang="en"><!-- <script> -->${meta('user-scalable=no')}<script>1</script>`)), ['MT-VIEWPORT-ZOOM']);
   assert.deepEqual(rules('html', page(`<html lang="en"><style>p { color: red }</style>${meta('user-scalable=no')}`)), ['MT-VIEWPORT-ZOOM'], 'a tag right after a style element');
-  assert.deepEqual(rules('html', page(`<html lang="en"><p title="<!--">x</p><style>h1 { font-size: 5vw }</style>${meta('user-scalable=no')}<!-- y -->`)).sort(), ['MT-VIEWPORT-ZOOM', 'MT-ZOOM-VW'], 'a comment opener in an attribute');
+  assert.deepEqual(rules('html', page(`<html lang="en"><p title="one\n<!--">x</p><style>h1 { font-size: 5vw }</style>${meta('user-scalable=no')}<!-- y -->`)).sort(), ['MT-VIEWPORT-ZOOM', 'MT-ZOOM-VW'], 'a comment opener in an attribute');
   for (const lang of ['{{ .Site.Lang }}', '<?= $lang ?>', '${lang}']) {
     const r = lint([write('html', page(`<html lang="${lang}">`))]);
     assert.deepEqual(r.findings, [], lang);
@@ -108,6 +108,9 @@ test('FR7 an element that takes the turn of one a phone leaves out is still foun
   const f = write('html', doc('<div><p id="d" style="color:#bbb">Desktop</p></div><div><p id="m">Mobile</p></div><script>if (innerWidth < 600) { document.getElementById("d").remove(); document.getElementById("m").style.color = "#ccc"; }</script>'));
   const r = await audit(f, { browser });
   assert.equal(r.findings.filter((x) => x.rule === 'MT-CONTRAST').length, 2, JSON.stringify(r.findings));
+  const same = write('html', doc('<div id="d"><p style="color:#bbb">Same words</p></div><div id="m"><p>Same words</p></div><script>if (innerWidth < 600) { document.getElementById("d").remove(); document.querySelector("#m p").style.color = "#ccc"; }</script>'));
+  const s = await audit(same, { browser });
+  assert.equal(s.findings.filter((x) => x.rule === 'MT-CONTRAST').length, 2, JSON.stringify(s.findings));
 });
 
 test('FR7 a counter with other words in each load is one finding', async () => {

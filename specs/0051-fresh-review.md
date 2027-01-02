@@ -27,7 +27,8 @@ points was reproduced before it was fixed.
   judged by itself.
 - **FR7** An element that fails at 375px or in the dark scheme is reported when
   another with the same path fails at 1280px. The same colours on the same path
-  stay one finding. An element is known by its name, its first words and its turn.
+  stay one finding. An element is known by its name, its first words, what it is
+  in and its turn.
 - **FR8** A `--click` that leads to an error page ends the audit.
 - **FR9** A disabled fieldset frees its legend and its controls from the contrast
   check, as WCAG 1.4.3 does for inactive components, and not the running text in

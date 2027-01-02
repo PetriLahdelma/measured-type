@@ -514,7 +514,7 @@ function blankPairs(source, found) {
   return out + source.slice(from);
 }
 // An attribute value is passed over, because a "<!--" in one opens no comment.
-const VALUE = '=\\s{0,9}(?:"(?:[^"<\\n]|<(?!/?(?:script|style)))*"|\'(?:[^\'<\\n]|<(?!/?(?:script|style)))*\')';
+const VALUE = '=\\s{0,9}(?:"(?:[^"<]|<(?!/?(?:script|style)))*"|\'(?:[^\'<]|<(?!/?(?:script|style)))*\')';
 const opens = (tags) => new RegExp(`${VALUE}|<!--|${tags}`, 'gi');
 const closerOf = (m) => (m[0][0] === '=' ? null : m[1] ? `</${m[1].toLowerCase()}>` : '-->');
 // What opens first wins: a comment that names a tag opens no element, and a script that holds "<!--" no comment.

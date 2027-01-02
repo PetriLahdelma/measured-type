@@ -102,7 +102,12 @@ function pageHelpers() {
       for (const m of s.textIndent.matchAll(/([+-]?)\s*(\d*\.?\d+)(px|%)/g)) indent += (m[1] === '-' ? -1 : 1) * (m[3] === '%' ? (m[2] / 100) * width : Number(m[2]));
       if (indent > -999 && (!/hidden|clip/.test(s.overflowX) || Math.abs(indent) < width - 1)) return false;
       // The indent moves the first line only: a second one is in the box, where it can be read.
-      const words = [...el.childNodes].filter((n) => n.nodeType === 3 && n.data.trim()).flatMap((n) => {
+      const texts = [...el.childNodes].filter((n) => n.nodeType === 3 && n.data.trim());
+      if (!texts.length) { // all of it is in a span or a link
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        while (walk.nextNode()) if (walk.currentNode.data.trim()) texts.push(walk.currentNode);
+      }
+      const words = texts.flatMap((n) => {
         const range = document.createRange();
         range.selectNodeContents(n);
         return [...range.getClientRects()].filter((r) => r.width > 0);
@@ -209,13 +214,13 @@ function pageHelpers() {
       const pictures = mt.pictureElements();
       mt.drawings = new Map();
       mt.painters = null; // spec 0047 SP3: found again for each pass
-      // Spec 0051 FR7: the same element is found again in another load by its name, its first words and its
-      // turn among those alike; a path can stand for many elements, and a load can leave some out.
+      // Spec 0051 FR7: the same element is found again in another load by its name, its first words, what
+      // it is in and its turn among those alike; a path can stand for many elements, and a load can leave some out.
       const turn = new Map();
       const keys = new Map();
       for (const e of document.querySelectorAll('*')) {
         const words = [...e.childNodes].find((n) => n.nodeType === 3 && n.data.trim());
-        const name = [e.tagName, e.getAttribute('class'), e.id, e.getAttribute('name'), words && words.data.trim().slice(0, 40)].join('|');
+        const name = [e.parentElement?.closest('[id]')?.id, e.parentElement?.getAttribute('class'), e.tagName, e.getAttribute('class'), e.id, e.getAttribute('name'), words && words.data.trim().slice(0, 40)].join('|');
         turn.set(name, (turn.get(name) || 0) + 1);
         keys.set(e, `${name}#${turn.get(name)}`);
       }
