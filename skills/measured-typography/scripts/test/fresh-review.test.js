@@ -79,8 +79,10 @@ test('FR17 a call inside a ${...} part of a class list is read', () => {
   for (const text of ['<p className={`a ${clsx("text-justify")} hyphens-auto`} />', '<p className={cn(`a ${clsx("uppercase")} tracking-wider`)} />', 'const a = cn(`a ${clsx("text-justify")}`, "hyphens-auto");']) assert.deepEqual(rules('jsx', text), [], text);
   assert.deepEqual(rules('jsx', '<p className={`a ${clsx("text-justify")} b`} />'), ['MT-JUSTIFY']);
   // Text against the part makes what the call gives the end, or the start, of a longer name.
-  for (const text of ['<p className={`card--${clsx({ "text-[5vw]": a, "text-justify": !a })}`} />', '<p className={`${clsx("text-[5vw]")}--on b`} />', 'const a = cn(`card--${clsx("text-[5vw]", cn("text-[6vw]"))} b`);', '<p className={cn(`card--${clsx("text-[5vw]")}`)} />']) assert.deepEqual(rules('jsx', text), [], text);
+  for (const text of ['<p className={`card--${clsx({ "text-[5vw]": a, "text-justify": !a })}`} />', '<p className={`${clsx("text-[5vw]")}--on b`} />', '<p className={`card--${clsx(a && "b", "text-[5vw]")}`} />', 'const a = cn(`card--${clsx("text-[5vw]", cn("b"))} b`);', '<p className={cn(`card--${clsx("text-[5vw]")}`)} />']) assert.deepEqual(rules('jsx', text), [], text);
   assert.deepEqual(rules('jsx', '<p className={`card--${clsx("b")} ${clsx("text-[5vw]")}`} />'), ['MT-ZOOM-VW']);
+  // A class is clear of that text when a class that is always there stands between them.
+  for (const text of ['<p className={`card--${clsx("selected", "text-[5vw]")}`} />', 'const a = cn(`card--${clsx("b", cn("text-[5vw]"))} b`);', '<p className={`${clsx("b text-[5vw]", { c: 1 }, "d")}--on`} />', '<p className={`a--${clsx(x, /* , "y", */ "b", { "text-[5vw]": 1 }, "c")}--d`} />']) assert.deepEqual(rules('jsx', text), ['MT-ZOOM-VW'], text);
   assert.ok(lint([write('jsx', '<p className={`card--${clsx("text-[5vw]")}`} />')]).notVerified.some((x) => /interpolated parts/.test(x)));
 });
 
@@ -95,6 +97,8 @@ test('FR17 --diff sees a change on any line of a class list, and only the classe
     ['<p class="text-justify', 'hyphens-auto', 'b">x</p>'], 'hyphens-none', ['MT-JUSTIFY'],
     ['<p class="text-[5vw]', 'a', 'b">x</p>'], 'c', [],
     ['const a = cn(', '// text-[5vw] old', '"text-[5vw]");'], '// text-[5vw] new', [],
+    ['const a = cn(', '// "text-[5vw]" old', '"p-4");'], '// "text-[5vw]" new', [],
+    ['const a = cn("https://x", /* "b" */', '/* it\'s "text-[5vw]" */', '"text-[6vw]");'], '"text-[5vw]",', ['MT-ZOOM-VW'],
     ['const a = cn(', '"focus:text-[1rem]",', '"text-[5vw]");'], '"focus:text-[5vw]",', ['MT-ZOOM-VW'],
     ['<p class="a', 'tracking-widest', 'uppercase">x</p>'], 'b', ['MT-CAPS-TRACKING'],
     ['<p class="mr-4', 'ml-4', 'b">x</p>'], 'mt-4', ['MT-PHYSICAL'],
@@ -131,6 +135,9 @@ test('FR5 input whose reading grew with its square or faster is read in time', (
     ['css', `${':is(a,b)'.repeat(20000)}{line-height:1}`],
     ['css', `${':is('.repeat(20000)}{line-height:1}`],
     ['css', `.copy${':is(.a,.b,.c,.d,.e,.f)'.repeat(8)}{line-height:1}`],
+    ['jsx', `const a = cn("p" ${'/*'.repeat(50000)}`],
+    ['jsx', `const a = cn("p", ${"'\\".repeat(50000)}//)`],
+    ['css', `:root{--font-size:5vw}p{font-size:${'var(--font-size,'.repeat(20000)}}`],
     ['html', `<p>1" ${'".'.repeat(50000)}</p>`],
     ['html', `<html lang="en"><link${' rel=a'.repeat(20000)}>`],
   ];
@@ -146,6 +153,10 @@ test('FR5 input whose reading grew with its square or faster is read in time', (
 test('FR6 a viewport length beside a size token is checked', () => {
   assert.deepEqual(rules('css', ':root { --font-size-min: 14px } h1 { font-size: max(var(--font-size-min), 5vw) }'), ['MT-ZOOM-VW']);
   assert.deepEqual(rules('css', ':root { --font-size-h: 5vw } h1 { font-size: var(--font-size-h) }'), ['MT-ZOOM-VW']);
+  // The fallback of a property that is defined is not used.
+  assert.deepEqual(rules('css', ':root { --font-size: 5vw } h1 { font-size: var(--font-size, calc(1rem + 1vw)) }'), ['MT-ZOOM-VW']);
+  assert.deepEqual(rules('css', ':root { --font-size-min: 14px } h1 { font-size: max(var(--font-size-min, calc(1rem)), 5vw) }'), ['MT-ZOOM-VW']);
+  assert.deepEqual(rules('css', ':root { --font-size-min: 14px } h1 { font-size: max(var(--font-size-min), var(--x, calc(5vw))) }'), ['MT-ZOOM-VW']);
 });
 
 test('FR7 a pale element at 375px is found beside one of the same name that is pale everywhere', async () => {

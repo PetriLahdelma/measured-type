@@ -471,8 +471,8 @@ function lintCss(blocks, file, opts, out) {
       }
       // A fluid size token is reported at its definition, not again where it is used.
       // Spec 0051 FR6: unless the declaration adds a viewport length of its own.
-      const own = (d.font ? d.font.value : d.value).replace(/var\(\s*--[\w-]+\s*(?:,[^()]*)?\)/g, '');
-      const reported = via && via.names.length && via.names.every(([n]) => isSizeToken(n, opts.uses)) && !/\d([dsl]?v[wihb]|vmin|vmax)\b/i.test(own);
+      const reported = via && via.names.length && via.names.every(([n]) => isSizeToken(n, opts.uses))
+        && !/\d([dsl]?v[wihb]|vmin|vmax)\b/i.test(withoutVars(d.font ? d.font.value : d.value, via.names));
 
       const sizeish = d.prop === 'font-size' || (d.prop.startsWith('--') && isSizeToken(d.prop, opts.uses));
       const fluidHit = sizeish && !reported && fluid(v, rule, (why) => opts.skipped?.push(`${path.basename(file)}:${d.line} (${d.prop}: ${d.value}): ${why}; measure with page-audit.js`));
@@ -912,13 +912,58 @@ function closing(source, open) {
   return -1;
 }
 
+// A value without the var() of these names, [[name, value]]. Their fallbacks are not used; that of another name is kept.
+function withoutVars(value, names) {
+  let out = '';
+  let from = 0;
+  for (const m of value.matchAll(/var\(\s*(--[\w-]+)/g)) {
+    if (m.index < from || !names.some(([n]) => n === m[1])) continue;
+    const end = closing(value, m.index + 3);
+    if (end < 0) break;
+    out += value.slice(from, m.index);
+    from = end + 1;
+  }
+  return out + value.slice(from);
+}
+
+// An expression with its comments as spaces, so that every place in it stays the same.
+const withoutComments = (expr) => (/\/[/*]/.test(expr)
+  ? expr.replace(/"[^"\\]*(?:\\[^][^"\\]*)*"?|'[^'\\]*(?:\\[^][^'\\]*)*'?|`[^`\\]*(?:\\[^][^`\\]*)*`?|\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)/g, (m) => (m[0] === '/' ? m.replace(/[^\n]/g, ' ') : m))
+  : expr);
+
+// The part of a class call's arguments whose classes stand on their own when text stands against the call on the
+// left, the right or both: [from, to]. Only an argument that is a plain string is sure to be there, so what follows
+// the first word of the first one is clear of the left, and what precedes the last word of the last one of the right.
+function clearOf(args, left, right) {
+  const text = withoutComments(args);
+  const sure = []; // the words of the plain strings
+  for (let i = 0, from = 0; i <= text.length; i++) {
+    if (i === text.length || text[i] === ',') {
+      const m = /^\s*(["'`])([^"'`$\\]*)\1\s*$/.exec(text.slice(from, i));
+      if (m) sure.push(...wordsAt(m[2], from + text.slice(from, i).indexOf(m[1]) + 1));
+      from = i + 1;
+    } else if (/["'`]/.test(text[i])) {
+      const quote = text[i];
+      for (i++; i < text.length && text[i] !== quote; i++) if (text[i] === '\\') i++;
+    } else if (/[({[]/.test(text[i])) {
+      const end = closing(text, i);
+      if (end < 0) break;
+      i = end;
+    }
+  }
+  if (!sure.length) return [0, 0];
+  const last = sure[sure.length - 1];
+  return [left ? sure[0][1] + sure[0][0].length : 0, right ? last[1] : args.length];
+}
+
 // Class names inside an expression: string literals, quoted and bare object keys, and the static parts
 // of template literals, each with its place in the expression. A token that touches an interpolation is partial
 // and left out.
 const wordsAt = (text, at) => Array.from(text.matchAll(/\S+/g), (w) => [w[0], at + w.index]);
-function classTokens(expr) {
+function classTokens(source) {
+  const expr = withoutComments(source);
   const tokens = [];
-  const unread = []; // where the ${...} parts are, and whether text stands against one, as in card--${...}
+  const unread = []; // where the ${...} parts are, and whether text stands against its left and its right
   let dynamic = false;
   for (const m of expr.matchAll(/"([^"\\]*)"|'([^'\\]*)'|`([^`\\]*)`|[{,]\s*([a-zA-Z][\w-]*)\s*:/g)) {
     if (m[4]) { tokens.push([m[4], m.index + m[0].indexOf(m[4])]); continue; }
@@ -932,7 +977,7 @@ function classTokens(expr) {
         const end = closing(text, at + 1);
         parts.push([text.slice(from, at), from]);
         from = end < 0 ? text.length : end + 1;
-        unread.push([m.index + 1 + at, m.index + 1 + from, /\S/.test((text[at - 1] ?? '') + (text[from] ?? ''))]);
+        unread.push([m.index + 1 + at, m.index + 1 + from, /\S/.test(text[at - 1] ?? ''), /\S/.test(text[from] ?? '')]);
       }
       parts.push([text.slice(from), from]);
       parts.forEach(([part, at], i) => {
@@ -983,7 +1028,7 @@ function lintTailwind(source, file, opts, out) {
     const t = classTokens(expr);
     const tag = tagBefore(m.index);
     const list = { tag, raw: placed(t.tokens, open + 1), at: m.index, end };
-    handled.push({ open, end, list, unread: t.unread.map(([a, b, joined]) => [open + 1 + a, open + 1 + b, joined]) });
+    handled.push({ open, end, list, unread: t.unread.map(([a, b, ...joined]) => [open + 1 + a, open + 1 + b, ...joined]) });
     dynamic ||= t.dynamic;
     lists.push(list);
   }
@@ -993,7 +1038,7 @@ function lintTailwind(source, file, opts, out) {
   }
   // 4. cn(), clsx() and friends anywhere else, such as a constant built before the JSX.
   // A call inside another is read with it, unless it is in a ${...} part; there, one of up to 2,000 characters is read,
-  // as part of the list around it. Where text stands against the part, what the call gives is the end of a longer name.
+  // as part of the list around it. Where text stands against the part, as in card--${...}, a class that may join it is left out.
   let read = 0;
   let inner = 0;
   let unread = [];
@@ -1001,16 +1046,16 @@ function lintTailwind(source, file, opts, out) {
   for (const m of source.matchAll(CLASS_CALL)) {
     const open = m.index + m[0].length - 1;
     if (open < inner) continue;
+    let part; // the ${...} part that the call is in
     if (open < read) {
       while (unread.length && unread[0][1] <= open) unread.shift();
       if (!unread.length || unread[0][0] > open) continue;
-      if (unread[0][2]) { inner = unread[0][1]; continue; }
+      part = unread[0];
     }
     const attribute = handled.find((h) => open > h.open && open < h.end);
     if (attribute) {
-      const part = attribute.unread.find(([a, b]) => open > a && open < b);
+      part = attribute.unread.find(([a, b]) => open > a && open < b);
       if (!part) continue;
-      if (part[2]) { inner = part[1]; continue; }
     }
     const nested = attribute || open < read;
     const end = nested ? open + closing(source.slice(open, open + 2000), 0) : closing(source, open);
@@ -1019,10 +1064,12 @@ function lintTailwind(source, file, opts, out) {
     dynamic ||= t.dynamic;
     if (nested) {
       inner = end;
-      (attribute ? attribute.list : around).raw.push(...placed(t.tokens, open + 1));
+      const [, , left, right] = part;
+      const [from, to] = left || right ? clearOf(source.slice(open + 1, end), left, right) : [0, Infinity];
+      (attribute ? attribute.list : around).raw.push(...placed(t.tokens.filter(([, at]) => at >= from && at < to), open + 1));
     } else {
       read = end;
-      unread = t.unread.map(([a, b, joined]) => [open + 1 + a, open + 1 + b, joined]);
+      unread = t.unread.map(([a, b, ...joined]) => [open + 1 + a, open + 1 + b, ...joined]);
       around = { tag: '?', raw: placed(t.tokens, open + 1), at: m.index, end };
       lists.push(around);
     }
