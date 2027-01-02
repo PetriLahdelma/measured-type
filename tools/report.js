@@ -25,7 +25,8 @@ const place = (address) => {
     try { return decodeURIComponent(file); } catch { return file; }
   } catch { return address; }
 };
-const SCRIPT = '[\\w./-]+\\.(?:js|py)\\b';
+// The tools' own scripts only: a page may say “Node.js”.
+const SCRIPT = '(?:scripts/)?\\b(?:apca|contrast-fix|estimate-measure|fallback-metrics|font-features|lint-css|measure-line|page-audit|type-scale)\\.(?:js|py)\\b';
 const say = (s) => esc(String(s)
   .replace(new RegExp(` \\([^()]*${SCRIPT}[^()]*\\)`, 'g'), '')
   .replace(/ in em: measure-line\.js --solve 66 finds it in the browser/, ' in em, about 66 characters a line')
@@ -33,7 +34,7 @@ const say = (s) => esc(String(s)
   .replace(/^count it: node .*/, 'count the characters in a full line: 66 is a good number')
   .replace(/ and run type-scale\.js --fit MIN:MAX for/, ' and use')
   .replace(new RegExp(` with ${SCRIPT}`, 'g'), '')
-  .replace(/\b(?:file|https?):\/\/[^\s),;"'<>]+/g, place))
+  .replace(/\b((?:file|https?):\/\/[^\s"<>]*?)([),.;:'’”]*)(?=[\s"<>]|$)/g, (_, address, after) => place(address) + after))
   .replace(/\brgb\((\d{1,3}), (\d{1,3}), (\d{1,3})\)/g, hex)
   .replace(/(?<![&\w])#[0-9a-f]{6}\b/gi, (c) => `<span class="colour"><i aria-hidden="true" style="background:${c}"></i>${c}</span>`);
 

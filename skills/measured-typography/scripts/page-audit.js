@@ -89,19 +89,25 @@ function pageHelpers() {
         if (window.__mt.clippedAway(s)) return false;
         const r = p.getBoundingClientRect();
         if (r.width <= 1 && r.height <= 1 && /hidden|clip/.test(s.overflow)) return false;
-        if (cs.textIndent !== '0px' && window.__mt.indentedAway(s, r.width)) return false; // a child may set the indent back to 0
+        if (cs.textIndent !== '0px' && window.__mt.indentedAway(s, r, el)) return false; // a child may set the indent back to 0
       }
       return true;
     },
     // Spec 0050 PA1: text-indent that pushes the words out of a box that hides them, so that only the box's
     // picture shows. A percentage is read against the box; the words start past its edge or far to its left.
-    indentedAway(s, width) {
+    indentedAway(s, box, el) {
+      const { width } = box;
       if (s.textIndent === '0px') return false;
       let indent = 0;
       for (const m of s.textIndent.matchAll(/([+-]?)\s*(\d*\.?\d+)(px|%)/g)) indent += (m[1] === '-' ? -1 : 1) * (m[3] === '%' ? (m[2] / 100) * width : Number(m[2]));
-      if (indent <= -999) return true;
-      if (!/hidden|clip/.test(s.overflowX)) return false;
-      return indent < 0 ? -indent >= width : indent >= width - 1 && /nowrap|pre$/.test(s.whiteSpace);
+      if (indent > -999 && (!/hidden|clip/.test(s.overflowX) || Math.abs(indent) < width - 1)) return false;
+      // The indent moves the first line only: a second one is in the box, where it can be read.
+      const words = [...el.childNodes].filter((n) => n.nodeType === 3 && n.data.trim()).flatMap((n) => {
+        const range = document.createRange();
+        range.selectNodeContents(n);
+        return [...range.getClientRects()].filter((r) => r.width > 0);
+      });
+      return words.every((r) => r.right <= box.left + 1 || r.left >= box.right - 1);
     },
     // clip-path: inset(50%) or more, or a clip: rect() of zero area, leaves nothing of the box on screen
     // (the screen-reader-only patterns, spec 0024 V1).
@@ -203,12 +209,13 @@ function pageHelpers() {
       const pictures = mt.pictureElements();
       mt.drawings = new Map();
       mt.painters = null; // spec 0047 SP3: found again for each pass
-      // Spec 0051 FR7: the same element is found again in another load by its name and its turn among those
-      // named alike; a path can stand for many elements.
+      // Spec 0051 FR7: the same element is found again in another load by its name, its first words and its
+      // turn among those alike; a path can stand for many elements, and a load can leave some out.
       const turn = new Map();
       const keys = new Map();
       for (const e of document.querySelectorAll('*')) {
-        const name = `${e.tagName}.${e.getAttribute('class') || ''}`;
+        const words = [...e.childNodes].find((n) => n.nodeType === 3 && n.data.trim());
+        const name = [e.tagName, e.getAttribute('class'), e.id, e.getAttribute('name'), words && words.data.trim().slice(0, 40)].join('|');
         turn.set(name, (turn.get(name) || 0) + 1);
         keys.set(e, `${name}#${turn.get(name)}`);
       }
@@ -535,11 +542,13 @@ function pageHelpers() {
     // Spec 0051 FR13: with `text`, also a layer under the content (z-index below 0) that holds that element's words.
     pseudoLayers(el, text) {
       const out = [];
+      let buried; // whether a layer below 0 has the ground of the element, or of one around it, over it
       const w = el.offsetWidth;
       const h = el.offsetHeight;
       for (const which of ['::after', '::before']) {
         const ps = getComputedStyle(el, which);
         if (ps.content === 'none' || ps.content === 'normal' || !/absolute|fixed/.test(ps.position)) continue;
+        if (parseInt(ps.zIndex, 10) < 0 && (buried ??= window.__mt.buried(el))) continue;
         if (!(parseFloat(ps.width) >= w - 1 && parseFloat(ps.height) >= h - 1)) {
           if (!text || !(parseInt(ps.zIndex, 10) < 0) || ps.position !== 'absolute' || ps.transform !== 'none' || getComputedStyle(el).position === 'static') continue;
           const at = el.getBoundingClientRect();
@@ -552,6 +561,20 @@ function pageHelpers() {
         if (bg && !/, 0\)$/.test(bg)) out.push({ bg });
       }
       return out;
+    },
+    // A layer with a z-index below 0 is painted first in the nearest stacking context: over the ground of the
+    // element that makes one, and under the ground of every element inside it.
+    buried(el) {
+      for (let p = el; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+        const s = getComputedStyle(p);
+        if (/fixed|sticky/.test(s.position) || (s.zIndex !== 'auto' && (s.position !== 'static' || /flex|grid/.test(p.parentElement ? getComputedStyle(p.parentElement).display : '')))
+          || parseFloat(s.opacity) < 1 || s.isolation === 'isolate' || s.mixBlendMode !== 'normal' || s.contentVisibility === 'auto' || /paint|layout|strict|content/.test(s.contain)
+          || /z-index|opacity|transform|translate|rotate|scale|perspective|filter|isolation|mix-blend|clip-path|mask/.test(s.willChange)
+          || [s.transform, s.translate, s.rotate, s.scale, s.perspective, s.filter, s.backdropFilter, s.clipPath, s.maskImage].some((v) => v && v !== 'none')) return false;
+        const bg = window.__mt.rgba(s.backgroundColor);
+        if (s.backgroundImage !== 'none' || (bg && !/, 0\)$/.test(bg))) return true;
+      }
+      return false;
     },
     canvas() {
       const probe = document.createElement('div');
@@ -1270,20 +1293,31 @@ async function drawnFace(page, c) {
     await cdp.send('CSS.enable');
     const { root } = await cdp.send('DOM.getDocument', { depth: 1 });
     const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector: '#mt-face' });
-    // The list is empty until the sample has been painted.
-    let fonts = [];
-    for (let i = 0; i < 5 && !fonts.length; i++) {
-      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-      ({ fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId }));
-    }
-    const [face] = fonts.sort((a, b) => b.glyphCount - a.glyphCount);
+    const drawn = async () => {
+      // The list is empty until the sample has been painted.
+      let fonts = [];
+      for (let i = 0; i < 5 && !fonts.length; i++) {
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+        ({ fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId }));
+      }
+      return fonts.sort((a, b) => b.glyphCount - a.glyphCount)[0];
+    };
+    const face = await drawn();
     if (!face) return null;
+    if (!face.isCustomFont) return face.familyName;
     // A web font goes by the name the stylesheet gives it, which the file may not carry.
-    return (face.isCustomFont && await page.evaluate((stack) => {
+    const names = await page.evaluate((stack) => {
       const plain = (s) => s.trim().replace(/^["']|["']$/g, '');
       const loaded = new Set([...document.fonts].filter((f) => f.status === 'loaded').map((f) => plain(f.family)));
-      return stack.split(',').map(plain).find((f) => loaded.has(f));
-    }, c.family)) || face.familyName;
+      return stack.split(',').map(plain).filter((f) => loaded.has(f));
+    }, c.family);
+    // Of several, it is the first that draws the sample by itself.
+    if (names.length < 2) return names[0] || face.familyName;
+    for (const name of names) {
+      await page.evaluate((f) => { document.getElementById('mt-face').style.fontFamily = JSON.stringify(f); }, name);
+      if ((await drawn())?.isCustomFont) return name;
+    }
+    return face.familyName;
   } catch { return null; } finally {
     await page.evaluate(() => document.getElementById('mt-face')?.remove());
     await cdp.detach();
@@ -1802,6 +1836,15 @@ async function audit(target, opts = {}) {
     // which a strict Content-Security-Policy blocks. Bypassing it changes nothing the reader sees.
     // Every page the audit opens comes through here, each in its own context.
     const page = await browser.newPage({ viewport: { width, height }, bypassCSP: true, ...(colorScheme ? { colorScheme } : {}), ...(storageState ? { storageState } : {}) });
+    try {
+      return await fill(page, { width, extraCss, noFonts, strict });
+    } catch (err) {
+      // A browser that the caller lent stays open, without the page that failed; a page that never yields may not answer.
+      await Promise.race([page.close().catch(() => {}), new Promise((r) => { setTimeout(r, 3000).unref(); })]);
+      throw err;
+    }
+  };
+  const fill = async (page, { width, extraCss, noFonts, strict }) => {
     let inflight = 0;
     page.on('request', () => inflight++);
     page.on('requestfinished', () => inflight--);
@@ -1813,7 +1856,6 @@ async function audit(target, opts = {}) {
     let settled = false;
     const refuse = async () => {
       if (status < 400) return;
-      await page.close();
       throw new Error(`${url} answered ${status}: nothing was audited (an error response, not the page asked for)`);
     };
     const response = await page.goto(url, { waitUntil: 'domcontentloaded' }).catch((err) => {
@@ -1838,19 +1880,16 @@ async function audit(target, opts = {}) {
     settled = true;
     if (strict) prepare();
     // Spec 0035 HS3, HS4: open the states asked for, then let what they start settle.
-    if (opts.open) await page.evaluate(openStates);
+    if (opts.open) await answered(page.evaluate(openStates), patience + 15000);
     for (const selector of clicks) {
       let n;
       try {
-        n = await page.evaluate((sel) => { const els = [...document.querySelectorAll(sel)]; for (const el of els) el.click(); return els.length; }, selector);
-      } catch {
-        await page.close();
+        n = await answered(page.evaluate((sel) => { const els = [...document.querySelectorAll(sel)]; for (const el of els) el.click(); return els.length; }, selector), patience + 15000);
+      } catch (err) {
+        if (/never lets go/.test(err.message)) throw err;
         throw new Error(`--click ${selector} is not a CSS selector`);
       }
-      if (!n && strict) {
-        await page.close();
-        throw new Error(`--click ${selector} matched nothing at ${width}px: the state it should open was never reached, so nothing was audited`);
-      }
+      if (!n && strict) throw new Error(`--click ${selector} matched nothing at ${width}px: the state it should open was never reached, so nothing was audited`);
       if (!n) notVerified.add(`the state --click ${selector} opens, at ${width}px (it matched nothing there)`);
       for (let waited = 0, quiet = 0; waited < 5000 && quiet < 3; waited += 100) {
         await page.waitForTimeout(100);
@@ -2013,7 +2052,8 @@ async function audit(target, opts = {}) {
     };
     const lightKeys = new Set();
     const lightFails = contrastFailures(desk.colors, lightKeys);
-    const unseen1280 = (samples) => samples.filter((c) => !lightKeys.has(c.key));
+    // A counter has other words in each load, so the same colours on the same path are left out too.
+    const newFailures = (samples) => [...contrastFailures(samples.filter((c) => !lightKeys.has(c.key)))].filter(([key]) => !lightFails.has(key)).map(([, f]) => f);
     for (const f of lightFails.values()) {
       const { c, ratio, need } = f;
       add('MT-CONTRAST', 'HIGH', `${c.path}`, contrastMeasured(f), contrastFix(f));
@@ -2030,14 +2070,14 @@ async function audit(target, opts = {}) {
     // The same page with prefers-color-scheme: dark; report only what fails there and not here.
     const darkPage = await open(1280, null, { colorScheme: 'dark' });
     const darkColors = await darkPage.evaluate(() => window.__mt.colorSamples());
-    const darkFails = contrastFailures(unseen1280(darkColors));
+    const darkFails = newFailures(darkColors);
     // All of them: the dark scheme may change the picture and leave the text colour alone.
     await pictures(darkPage, darkColors, ' (dark scheme)');
     // Spec 0046 AX3: links are judged again only where the dark scheme changes a colour.
     const shade = (list) => JSON.stringify(list.map((c) => [c.color, c.grounds]));
     const darkLinks = shade(darkColors) === shade(desk.colors) ? null : (await darkPage.evaluate(bookChecks)).links;
     await darkPage.close();
-    for (const f of darkFails.values()) {
+    for (const f of darkFails) {
       const { c, ratio, need } = f;
       add('MT-CONTRAST', 'HIGH', `${c.path} (dark scheme)`, contrastMeasured(f), contrastFix(f));
     }
@@ -2356,7 +2396,7 @@ async function audit(target, opts = {}) {
         for (const [size, paths] of byValue(small)) add('MT-FIELD-SIZE', 'LOW', `${listed(paths)} at 375px`, `${size}px text in a form field: Safari on iPhone zooms the page in when a field under 16px takes focus`, 'font-size: 1rem or more on fields, at least on phones');
         const narrow = await p.evaluate(() => window.__mt.colorSamples());
         // Spec 0046 AX2: colours a media query sets, and text only a phone shows.
-        for (const f of contrastFailures(unseen1280(narrow)).values()) if (!lightFails.has(`${f.c.path}|${f.c.color}|${f.c.bg}`)) add('MT-CONTRAST', 'HIGH', `${f.c.path} at 375px`, contrastMeasured(f), contrastFix(f));
+        for (const f of newFailures(narrow)) add('MT-CONTRAST', 'HIGH', `${f.c.path} at 375px`, contrastMeasured(f), contrastFix(f));
         await pictures(p, narrow, ' at 375px');
       }
       if (r && r.hidden) add('MT-REFLOW', 'HIGH', `${r.culprits.join(', ')} at ${label}`, `text runs ${r.past}px past the ${r.vw}px viewport; hidden overflow keeps the page from scrolling, so it is cut off`, 'max-inline-size instead of fixed widths; let wide content scroll inside its own container');

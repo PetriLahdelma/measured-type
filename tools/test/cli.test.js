@@ -156,6 +156,7 @@ test('FR16 a report that has no folder to go to is refused before the page is re
   const r = run('page.html', '--out', 'none/report.html');
   assert.equal(r.status, 2);
   assert.match(r.stderr, /there is no folder none/);
+  assert.match(run('page.html', '--out', 'page.html/report.html').stderr, /there is no folder page\.html/);
 });
 
 test('RB3 a page with a file that never arrives still gets its report and its pictures', async () => {

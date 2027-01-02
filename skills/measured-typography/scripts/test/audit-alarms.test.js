@@ -25,7 +25,7 @@ const clean = (r, ...rules) => assert.deepEqual(r.findings.filter((f) => rules.i
 test('PA1 words moved out of an icon by text-indent are hidden, and words in a box that clips them are not', async () => {
   const icon = 'display: inline-block; width: 1rem; height: 1rem; overflow: hidden; background: #222;';
   const r = await report(`<h1>Icons</h1><p>${LONG}</p><i class="a">Search this site</i> <i class="b">Close the menu</i> <i class="c">Open the menu</i>`,
-    `.a { ${icon} text-indent: calc(100% + 10rem); white-space: nowrap } .b { ${icon} text-indent: -9999px } .c { ${icon} text-indent: -3rem; white-space: nowrap }`);
+    `.a { ${icon} text-indent: calc(100% + 10rem); white-space: nowrap } .b { ${icon} text-indent: -9999px } .c { ${icon} text-indent: -8rem; white-space: nowrap }`);
   clean(r, 'MT-TEXT-SPACING', 'MT-TRUNCATE', 'MT-CONTRAST');
   const back = await report(`<h1>Back</h1><div style="text-indent:-9999px"><p style="text-indent:0;color:#bbb">${LONG}</p></div>`);
   assert.equal(of(back, 'MT-CONTRAST').length, 1, JSON.stringify(back.findings));
@@ -130,6 +130,20 @@ test('PA12 a synthesized style names the face that drew it, by the name the styl
   const [f] = of(r, 'MT-ITALIC-SYNTH');
   assert.ok(f, JSON.stringify(r.findings));
   assert.match(f.measured, /italic in Loaded is synthesized/);
+});
+
+test('PA12 of two web fonts in a stack, the one that drew the words is named', async () => {
+  const outfit = require('node:url').pathToFileURL(path.join(__dirname, '../../../../evals/ofl-feature-check/files/fonts/Outfit[wght].ttf')).href;
+  const face = (name, range) => `@font-face { font-family: ${name}; src: url("${outfit}"); font-display: swap; unicode-range: ${range} }`;
+  const r = await report(`<p style="font-family:Capitals, Small, serif">${LONG} <em>slanted words</em></p>`, face('Capitals', 'U+41-5A') + face('Small', 'U+20-40, U+61-7A'));
+  const [f] = of(r, 'MT-ITALIC-SYNTH');
+  assert.ok(f, JSON.stringify(r.findings));
+  assert.match(f.measured, /italic in Small is synthesized/);
+});
+
+test('PA1 a second line that an indent leaves in its box is read', async () => {
+  const r = await report('<p style="width:120px;overflow:hidden;text-indent:-120px;color:#ccc">Several words that go on over more than a single line</p>');
+  assert.equal(of(r, 'MT-CONTRAST').length, 1, JSON.stringify(r.findings));
 });
 
 test('PA6 an installed system typeface that lacks the letters is still a finding', async () => {

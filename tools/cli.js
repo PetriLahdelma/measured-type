@@ -54,7 +54,7 @@ async function launch(chromium = require('playwright').chromium) {
 
 // A report may replace an earlier report, and no other file.
 function checkOut(out) {
-  if (!fs.existsSync(path.dirname(path.resolve(out)))) throw new UsageError(`there is no folder ${path.dirname(out)} to write the report in`);
+  if (!fs.statSync(path.dirname(path.resolve(out)), { throwIfNoEntry: false })?.isDirectory()) throw new UsageError(`there is no folder ${path.dirname(out)} to write the report in`);
   if (fs.existsSync(out) && (fs.statSync(out).isDirectory() || !fs.readFileSync(out, 'utf8').startsWith(HEAD))) {
     throw new UsageError(`${out} is there already and is not a report: choose another name with --out`);
   }

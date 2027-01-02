@@ -127,6 +127,8 @@ each change has a spec in [`specs/`](specs/).
   `lang` that a template fills in, text on a stroke, a table column, a layer
   behind it or an inset shadow, a fixed box inside a transformed one, an icon
   inside reading text and a telephone number.
+- `MT-BOLD-SYNTH` and `MT-ITALIC-SYNTH` name the right one of several web fonts
+  in a stack (spec 0050).
 - A page whose script never stops, and a click that leads to an error page, end
   the audit with one line (spec 0051).
 - The `measured-type` command refuses a missing `--out` folder before it reads

@@ -71,7 +71,13 @@ function parseCss(source, lineOffset = 0) {
     const c = text[i];
     if (quote) {
       // Spec 0051 FR4: a backslash takes the next character with it, and a line end closes a string left open.
-      if (c === '\\' && i + 1 < text.length) { buf += c + text[++i]; if (text[i] === '\n') line++; continue; }
+      if (c === '\\' && i + 1 < text.length) {
+        const next = text[i + 1] === '\r' && text[i + 2] === '\n' ? '\r\n' : text[i + 1];
+        buf += c + next;
+        i += next.length;
+        if (next.endsWith('\n')) line++;
+        continue;
+      }
       if (c === '\n') line++;
       buf += c;
       if (c === quote || c === '\n') quote = null;
@@ -187,7 +193,8 @@ const CONTROL_WORD = /^(button|btn|icon|badge|toggle|trigger|tooltip)$/;
 const nameWords = (name) => name.replace(/([a-z\d])([A-Z])/g, '$1-$2').toLowerCase().split(/[^a-z\d]+/).filter(Boolean);
 const subjectOf = (part) => part.trim().split(/[\s>+~]+/).pop();
 // What is styled is the last name of each part: .content .icon is a mark, whatever it sits in (spec 0051 FR12).
-const isReading = (sel) => sel.split(',').some((part) => !nameWords(subjectOf(part)).some((w) => CONTROL_WORD.test(w))
+// What :not() leaves out is not what is styled.
+const isReading = (sel) => sel.replace(/:not\((?:[^()]|\([^()]*\))*\)/g, '').split(',').some((part) => !nameWords(subjectOf(part)).some((w) => CONTROL_WORD.test(w))
   && (READING_ELEMENT.test(part) || part.split(/[\s>+~]+/).some((name) => {
     const words = nameWords(name);
     return words.some((w) => READING_WORD.test(w)) && !words.some((w) => CONTROL_WORD.test(w));
@@ -490,6 +497,7 @@ function pairs(source, opening, closer) {
   opening.lastIndex = 0;
   for (let m; (m = opening.exec(source));) {
     const end = closer(m);
+    if (!end) continue;
     if (missing.has(end)) continue;
     const at = lower.indexOf(end, m.index + m[0].length);
     if (at < 0) { missing.add(end); continue; }
@@ -505,11 +513,14 @@ function blankPairs(source, found) {
   for (const p of found) { out += source.slice(from, p.from) + blank(source.slice(p.from, p.to)); from = p.to; }
   return out + source.slice(from);
 }
-const closerOf = (m) => (m[1] ? `</${m[1].toLowerCase()}>` : '-->');
+// An attribute value is passed over, because a "<!--" in one opens no comment.
+const VALUE = '=\\s{0,9}(?:"(?:[^"<\\n]|<(?!/?(?:script|style)))*"|\'(?:[^\'<\\n]|<(?!/?(?:script|style)))*\')';
+const opens = (tags) => new RegExp(`${VALUE}|<!--|${tags}`, 'gi');
+const closerOf = (m) => (m[0][0] === '=' ? null : m[1] ? `</${m[1].toLowerCase()}>` : '-->');
 // What opens first wins: a comment that names a tag opens no element, and a script that holds "<!--" no comment.
-const blankCode = (source) => blankPairs(source, pairs(source, /<!--|<(script|style|code|pre|kbd|samp|tt|textarea)\b/gi, closerOf));
+const blankCode = (source) => blankPairs(source, pairs(source, opens('<(script|style|code|pre|kbd|samp|tt|textarea)\\b'), closerOf));
 // Spec 0051 FR3: the tags a browser sees, without those in comments and scripts.
-const shownTags = (source) => [...upTo(blankPairs(source, pairs(source, /<!--|<(script|style)\b/gi, closerOf)
+const shownTags = (source) => [...upTo(blankPairs(source, pairs(source, opens('<(script|style)\\b'), closerOf)
   .map((p) => (p.open[1] ? { ...p, from: source.indexOf('>', p.inner) + 1 } : p))), '>').matchAll(/<([a-z][\w-]*)(?![\w-])[^>]*>/gi)];
 const attribute = (tag, name) => { const m = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, 'i').exec(tag); return m && (m[1] ?? m[2] ?? m[3]); };
 const linkedSheets = (source) => shownTags(source).filter((m) => m[1].toLowerCase() === 'link' && /\bstylesheet\b/i.test(attribute(m[0], 'rel') || ''))
@@ -518,7 +529,7 @@ const linkedSheets = (source) => shownTags(source).filter((m) => m[1].toLowerCas
 const TEMPLATED = /\{\{|\{%|<[%?]|\$\{|^\{/;
 
 // The <style> elements of a page or component: their attributes, CSS and where the CSS starts.
-const styleBlocks = (source) => pairs(upTo(source, '>'), /<!--|<script\b|<style\b([^>]*)>/gi, (m) => (m[0] === '<!--' ? '-->' : m[1] === undefined ? '</script>' : '</style>'))
+const styleBlocks = (source) => pairs(upTo(source, '>'), opens('<script\\b|<style\\b([^>]*)>'), (m) => (m[0][0] === '=' ? null : m[0] === '<!--' ? '-->' : m[1] === undefined ? '</script>' : '</style>'))
   .filter((p) => p.open[1] !== undefined).map((p) => ({ attrs: p.open[1], css: source.slice(p.inner, p.close), at: p.inner }));
 
 function lintHtml(source, file, opts, out) {
@@ -741,7 +752,7 @@ function stripLineComments(text, { slashSlash = true } = {}) {
     const c = text[i];
     if (quote) {
       out += c;
-      if (c === '\\' && i + 1 < text.length) out += text[++i];
+      if (c === '\\' && i + 1 < text.length) { out += text[++i]; if (text[i] === '\r' && text[i + 1] === '\n') out += text[++i]; }
       else if (c === quote || c === '\n') quote = null;
       continue;
     }
@@ -847,12 +858,14 @@ function closing(source, open) {
 // of template literals. A token that touches an interpolation is partial and left out.
 function classTokens(expr) {
   const tokens = [];
+  const unread = []; // where the ${...} parts are
   let dynamic = false;
   for (const m of expr.matchAll(/"([^"\\]*)"|'([^'\\]*)'|`([^`\\]*)`|[{,]\s*([a-zA-Z][\w-]*)\s*:/g)) {
     if (m[4]) { tokens.push(m[4]); continue; }
     const text = m[1] ?? m[2] ?? m[3] ?? '';
     if (m[3] !== undefined && text.includes('${')) {
       dynamic = true;
+      for (const p of text.matchAll(/\$\{[^}]*/g)) unread.push([m.index + 1 + p.index, m.index + 1 + p.index + p[0].length]);
       const parts = text.split(/\$\{[^}]*\}/);
       parts.forEach((part, i) => {
         const words = part.split(/\s+/);
@@ -862,7 +875,7 @@ function classTokens(expr) {
       });
     } else tokens.push(...text.split(/\s+/));
   }
-  return { tokens: tokens.filter((t) => /^[!-]?[\w[\]().:/%#-]+$/.test(t)), dynamic };
+  return { tokens: tokens.filter((t) => /^[!-]?[\w[\]().:/%#-]+$/.test(t)), dynamic, unread };
 }
 
 const CLASS_CALL = /\b(?:cn|clsx|classnames|classNames|cva|twMerge|twJoin)\(/g;
@@ -907,15 +920,27 @@ function lintTailwind(source, file, opts, out) {
     lists.push({ tag: tagBefore(m.index), raw: [m[1]], at: m.index });
   }
   // 4. cn(), clsx() and friends anywhere else, such as a constant built before the JSX.
-  let read = 0; // a call inside another is read with it
+  // A call inside another is read with it, unless it is in a ${...} part; there, one of up to 2,000 characters is read.
+  let read = 0;
+  let inner = 0;
+  let unread = [];
   for (const m of source.matchAll(CLASS_CALL)) {
     const open = m.index + m[0].length - 1;
-    if (open < read) continue;
+    if (open < inner) continue;
+    if (open < read) {
+      while (unread.length && unread[0][1] <= open) unread.shift();
+      if (!unread.length || unread[0][0] > open) continue;
+    }
     if (handled.some(([a, b]) => open > a && open < b)) continue;
-    const end = closing(source, open);
-    if (end < 0) continue;
-    read = end;
+    const nested = open < read;
+    const end = nested ? open + closing(source.slice(open, open + 2000), 0) : closing(source, open);
+    if (end <= open) continue;
     const t = classTokens(source.slice(open + 1, end));
+    if (nested) inner = end;
+    else {
+      read = end;
+      unread = t.unread.map(([a, b]) => [open + 1 + a, open + 1 + b]);
+    }
     dynamic ||= t.dynamic;
     lists.push({ tag: '?', raw: t.tokens, at: m.index });
   }

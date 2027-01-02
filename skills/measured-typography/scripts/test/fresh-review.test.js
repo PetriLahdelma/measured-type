@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { chromium } = require('playwright');
 const { audit } = require('../page-audit.js');
 const { lint, textFindings } = require('../lint-css.js');
@@ -51,6 +51,7 @@ test('FR3 tags in comments and scripts are not read, and a lang a template fills
   assert.deepEqual(rules('html', page('<!--[if lt IE 9]><html class="ie"><![endif]--><html lang="en">')), []);
   assert.deepEqual(rules('html', page(`<html lang="en"><!-- <script> -->${meta('user-scalable=no')}<script>1</script>`)), ['MT-VIEWPORT-ZOOM']);
   assert.deepEqual(rules('html', page(`<html lang="en"><style>p { color: red }</style>${meta('user-scalable=no')}`)), ['MT-VIEWPORT-ZOOM'], 'a tag right after a style element');
+  assert.deepEqual(rules('html', page(`<html lang="en"><p title="<!--">x</p><style>h1 { font-size: 5vw }</style>${meta('user-scalable=no')}<!-- y -->`)).sort(), ['MT-VIEWPORT-ZOOM', 'MT-ZOOM-VW'], 'a comment opener in an attribute');
   for (const lang of ['{{ .Site.Lang }}', '<?= $lang ?>', '${lang}']) {
     const r = lint([write('html', page(`<html lang="${lang}">`))]);
     assert.deepEqual(r.findings, [], lang);
@@ -63,6 +64,13 @@ test('FR4 a string ends where CSS ends it', () => {
   assert.deepEqual(rules('css', 'a::before { content: "\\\\" } h1 { font-size: 5vw }'), ['MT-ZOOM-VW']);
   assert.deepEqual(rules('css', "a { content: 'x\n}\nh1 { font-size: 5vw }"), ['MT-ZOOM-VW']);
   assert.deepEqual(rules('css', 'a::before { content: "} h1 { font-size: 5vw }\\"" }'), []);
+  assert.deepEqual(rules('css', 'a::before { content: "x\\\r\ny" } h1 { font-size: 5vw } /* " */'), ['MT-ZOOM-VW'], 'a string that goes on over a CRLF');
+  assert.deepEqual(lint([write('scss', '// it\'s\r\na::before { content: "x\\\r\n//y" }\r\nh1 { font-size: 5vw }')]).findings.map((f) => f.line), [4]);
+});
+
+test('FR17 a call inside a ${...} part of a class list is read', () => {
+  assert.deepEqual(rules('jsx', 'const a = cn(`static ${clsx("text-[5vw]")} p-4`);'), ['MT-ZOOM-VW']);
+  assert.deepEqual(rules('jsx', 'const a = cn(clsx("text-[5vw]"), `a ${b} c`);'), ['MT-ZOOM-VW']);
 });
 
 test('FR5 input whose reading grew with its square or faster is read in time', () => {
@@ -71,13 +79,17 @@ test('FR5 input whose reading grew with its square or faster is read in time', (
     ['css', `:root{${nest}--a6:1px}p{font-size:var(--a0)}`],
     ['css', `a{${'left:1;'.repeat(25000)}}`],
     ['css', `.copy a${' sup.x'.repeat(20000)},x{line-height:1}`],
+    ['jsx', `const a = ${'cn(`${'.repeat(10000)}"p"${'}`)'.repeat(10000)}`],
+    ['html', `<html lang="en">${'="<style'.repeat(20000)}${"='a".repeat(20000)}`],
     ['jsx', `const a = ${'cn('.repeat(20000)}"p"${')'.repeat(20000)}`],
     ['html', `<p>1" ${'".'.repeat(50000)}</p>`],
     ['html', `<html lang="en"><link${' rel=a'.repeat(20000)}>`],
   ];
   for (const [ext, text] of cases) {
+    // In a process of its own, which can be stopped.
     const from = Date.now();
-    rules(ext, text);
+    const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'lint-css.js'), write(ext, text)], { timeout: 20000, encoding: 'utf8' });
+    assert.ok(r.status === 0 || r.status === 1, `${r.signal || r.stderr} for ${text.slice(0, 40)}`);
     assert.ok(Date.now() - from < 3000, `${Date.now() - from}ms for ${text.slice(0, 40)}`);
   }
 });
@@ -90,6 +102,17 @@ test('FR6 a viewport length beside a size token is checked', () => {
 test('FR7 a pale element at 375px is found beside one of the same name that is pale everywhere', async () => {
   const { at, r } = await pale('<div><p>One</p></div><div><p style="color:#bbb">Two</p></div><div><p id="n">Three</p></div>'.replace(' id="n"', ''), '@media (max-width: 600px) { div:last-of-type p { color: #ddd } }');
   assert.deepEqual(at.map((l) => / at 375px/.test(l)).sort(), [false, true], JSON.stringify(r.findings));
+});
+
+test('FR7 an element that takes the turn of one a phone leaves out is still found', async () => {
+  const f = write('html', doc('<div><p id="d" style="color:#bbb">Desktop</p></div><div><p id="m">Mobile</p></div><script>if (innerWidth < 600) { document.getElementById("d").remove(); document.getElementById("m").style.color = "#ccc"; }</script>'));
+  const r = await audit(f, { browser });
+  assert.equal(r.findings.filter((x) => x.rule === 'MT-CONTRAST').length, 2, JSON.stringify(r.findings));
+});
+
+test('FR7 a counter with other words in each load is one finding', async () => {
+  const { at } = await pale('<p style="color:#bbb" id="n"></p><script>document.getElementById("n").textContent = `${Math.random()} installs`;</script>');
+  assert.equal(at.length, 1, at.join());
 });
 
 test('FR8 a click that leads to an error page audits nothing', async () => {
@@ -120,6 +143,7 @@ test('FR11 a fixed box that scrolls with a transformed parent is a ground where 
 test('FR12 a mark inside reading text, a box named after text and a telephone number are left alone', () => {
   assert.deepEqual(rules('css', '.content .icon { line-height: 1 } .docs .btn { font-size: 12px; line-height: 1 }'), []);
   assert.deepEqual(rules('css', '.content .icon p { line-height: 1 }'), ['MT-LH-TIGHT']);
+  assert.deepEqual(rules('css', '.content p:not(.icon) { line-height: 1 }'), ['MT-LH-TIGHT']);
   assert.deepEqual(rules('css', ':root { --title-top: 20vw; --text-measure: 60vw }'), []);
   const ranges = (t) => textFindings(t).filter((f) => f.rule === 'MT-RANGE').length;
   assert.equal(ranges('Call us on 555-1234.'), 0);
@@ -132,6 +156,12 @@ test('FR13 a column, a layer behind a label and an inset shadow are grounds', as
   const fine = await pale(body('#fff'), css('#fff'));
   assert.deepEqual(fine.at, [], JSON.stringify(fine.r.findings));
   assert.equal((await pale(body('#222'), css('#222'))).at.length, 3);
+  // Without a stacking context of its own, the label's white is over the layer; with one it is under it.
+  const own = (c, more) => `.b { position: relative; display: inline-block; padding: 12px; background: #fff; color: ${c}; ${more} } .b::before { content: ""; position: absolute; inset: 3px; z-index: -1; background: #111 }`;
+  const label = '<p><a class="b">Label</a></p>';
+  assert.deepEqual((await pale(label, own('#222', ''))).at, []);
+  assert.equal((await pale(label, own('#fff', ''))).at.length, 1);
+  assert.deepEqual((await pale(label, own('#fff', 'isolation: isolate'))).at, []);
 });
 
 test('FR14 a script that never lets go of the page ends the audit', async () => {
@@ -139,6 +169,9 @@ test('FR14 a script that never lets go of the page ends the audit', async () => 
   try {
     const f = write('html', doc('<p>x</p>', '', '<script>addEventListener("load", () => setTimeout(() => { for (;;); }, 0))</script>'));
     await assert.rejects(audit(f, { browser: own, patience: 1 }), /never lets go of the page/);
+    const g = write('html', doc('<button onclick="for (;;);">x</button>'));
+    await assert.rejects(audit(g, { browser: own, patience: 1, click: ['button'] }), /never lets go of the page/);
+    assert.equal(own.contexts().length, 0, 'the page that failed is closed');
   } finally { await own.close(); }
 });
 
