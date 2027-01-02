@@ -159,6 +159,15 @@ test('FR16 a report that has no folder to go to is refused before the page is re
   assert.match(run('page.html', '--out', 'page.html/report.html').stderr, /there is no folder page\.html/);
 });
 
+test('EO1 an empty report name is refused before the page is read', () => {
+  for (const out of [['--out='], ['--out', ''], ['--out']]) {
+    const r = run('page.html', ...out);
+    assert.equal(r.status, 2, out.join(' '));
+    assert.match(r.stderr, /^usage: measured-type/, out.join(' '));
+    assert.equal(r.stdout, '', out.join(' '));
+  }
+});
+
 test('RB3 a page with a file that never arrives still gets its report and its pictures', async () => {
   const server = require('node:http').createServer((req, res) => {
     if (req.url !== '/') return; // /never is left waiting

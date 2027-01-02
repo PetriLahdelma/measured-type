@@ -4,6 +4,13 @@ Notable changes to Measured Type. Each release has full notes on the
 [releases page](https://github.com/PetriLahdelma/measured-type/releases), and
 each change has a spec in [`specs/`](specs/).
 
+## Unreleased
+
+### Fixed
+
+- The `measured-type` command refuses an empty `--out=` before it reads the page
+  (spec 0052). It used to check the whole page first and then fail.
+
 ## 1.12.0 (2 January 2027)
 
 A report in plain words for people without an agent, a nitpick mode, finer

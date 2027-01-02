@@ -97,7 +97,7 @@ async function main(args) {
   let patience = 15; // seconds to wait for the page's files
   const rest = [];
   for (let i = 0; i < args.length; i++) {
-    if (args[i] === '--out') { out = args[++i]; if (!out) throw new UsageError(USAGE); }
+    if (args[i] === '--out') out = args[++i];
     else if (args[i].startsWith('--out=')) out = args[i].slice(6);
     else if (/^--patience(=|$)/.test(args[i])) {
       patience = Number(args[i].includes('=') ? args[i].split('=')[1] : args[++i]);
@@ -106,7 +106,7 @@ async function main(args) {
     else if (args[i].startsWith('-')) throw new UsageError(`unknown option ${args[i]}; ${USAGE}`);
     else rest.push(args[i]);
   }
-  if (rest.length !== 1) throw new UsageError(USAGE);
+  if (rest.length !== 1 || !out) throw new UsageError(USAGE);
   const url = target(rest[0]);
   checkOut(out);
   const browser = await launch();
