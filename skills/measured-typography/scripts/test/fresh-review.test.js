@@ -74,15 +74,19 @@ test('FR17 a call inside a ${...} part of a class list is read', () => {
   assert.deepEqual(rules('jsx', '<div className={cn(`static ${clsx("text-[5vw]")} p-4`)} />'), ['MT-ZOOM-VW']);
   assert.deepEqual(rules('jsx', '<div className={`static ${clsx("text-[5vw]")} p-4`} />'), ['MT-ZOOM-VW']);
   assert.deepEqual(rules('jsx', '<div className={cn(clsx("text-[5vw]"), "p-4")} />'), ['MT-ZOOM-VW'], 'read once');
-  assert.deepEqual(rules('jsx', '<p className={`a ${f({ b: 1 }) + clsx("text-[5vw]")} c`} />'), ['MT-ZOOM-VW'], 'after an object');
+  assert.deepEqual(rules('jsx', '<p className={`a ${f({ b: 1 }) && clsx("text-[5vw]")} c`} />'), ['MT-ZOOM-VW'], 'after an object');
   // It is judged with the classes around it.
   for (const text of ['<p className={`a ${clsx("text-justify")} hyphens-auto`} />', '<p className={cn(`a ${clsx("uppercase")} tracking-wider`)} />', 'const a = cn(`a ${clsx("text-justify")}`, "hyphens-auto");']) assert.deepEqual(rules('jsx', text), [], text);
   assert.deepEqual(rules('jsx', '<p className={`a ${clsx("text-justify")} b`} />'), ['MT-JUSTIFY']);
   // Text against the part makes what the call gives the end, or the start, of a longer name.
-  for (const text of ['<p className={`card--${clsx({ "text-[5vw]": a, "text-justify": !a })}`} />', '<p className={`${clsx("text-[5vw]")}--on b`} />', '<p className={`card--${clsx(a && "b", "text-[5vw]")}`} />', 'const a = cn(`card--${clsx("text-[5vw]", cn("b"))} b`);', '<p className={cn(`card--${clsx("text-[5vw]")}`)} />']) assert.deepEqual(rules('jsx', text), [], text);
+  for (const text of ['<p className={`card--${clsx({ "text-[5vw]": a, "text-justify": !a })}`} />', '<p className={`${clsx("text-[5vw]")}--on b`} />', '<p className={`card--${clsx(a && "b", "text-[5vw]")}`} />', 'const a = cn(`card--${clsx("text-[5vw]", cn("b"))} b`);', '<p className={cn(`card--${clsx("text-[5vw]")}`)} />',
+    '<p className={`card--${clsx("b", "text-[5vw]") + "--on"}`} />', '<p className={`a ${"b-" + clsx("text-[5vw]")} c`} />', 'const a = cn(`a ${clsx("text-[5vw]").concat("--on")} b`);', '<p className={`a ${/* clsx("text-[5vw]") */ "p-4"} b`} />', 'const a = cn(`a ${/* clsx("text-[5vw]") */ b} c`);']) assert.deepEqual(rules('jsx', text), [], text);
   assert.deepEqual(rules('jsx', '<p className={`card--${clsx("b")} ${clsx("text-[5vw]")}`} />'), ['MT-ZOOM-VW']);
   // A class is clear of that text when a class that is always there stands between them.
   for (const text of ['<p className={`card--${clsx("selected", "text-[5vw]")}`} />', 'const a = cn(`card--${clsx("b", cn("text-[5vw]"))} b`);', '<p className={`${clsx("b text-[5vw]", { c: 1 }, "d")}--on`} />', '<p className={`a--${clsx(x, /* , "y", */ "b", { "text-[5vw]": 1 }, "c")}--d`} />']) assert.deepEqual(rules('jsx', text), ['MT-ZOOM-VW'], text);
+  assert.deepEqual(rules('jsx', '<p className={`card--${clsx("b", "text-[5vw]", "c") + "--on"}`} />'), ['MT-ZOOM-VW']);
+  // The // that ends a regular expression is no comment.
+  for (const text of ['const a = cn(/https?:\\/\\//.test(b) && "text-[5vw]");', '<p className={cn("a", !/[/]\\//.test(b) && "text-[5vw]")} />', '<p className={`a ${/\\//.test(b) && clsx("text-[5vw]")} c`} />']) assert.deepEqual(rules('jsx', text), ['MT-ZOOM-VW'], text);
   assert.ok(lint([write('jsx', '<p className={`card--${clsx("text-[5vw]")}`} />')]).notVerified.some((x) => /interpolated parts/.test(x)));
 });
 
@@ -135,6 +139,8 @@ test('FR5 input whose reading grew with its square or faster is read in time', (
     ['css', `${':is(a,b)'.repeat(20000)}{line-height:1}`],
     ['css', `${':is('.repeat(20000)}{line-height:1}`],
     ['css', `.copy${':is(.a,.b,.c,.d,.e,.f)'.repeat(8)}{line-height:1}`],
+    ['jsx', `const a = cn("p", ${'(/['.repeat(50000)}//)`],
+    ['jsx', `const a = cn(\`\${${'clsx("p") + '.repeat(20000)}"b"}\`)`],
     ['jsx', `const a = cn("p" ${'/*'.repeat(50000)}`],
     ['jsx', `const a = cn("p", ${"'\\".repeat(50000)}//)`],
     ['css', `:root{--font-size:5vw}p{font-size:${'var(--font-size,'.repeat(20000)}}`],

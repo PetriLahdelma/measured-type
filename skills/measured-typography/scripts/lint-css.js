@@ -926,9 +926,10 @@ function withoutVars(value, names) {
   return out + value.slice(from);
 }
 
-// An expression with its comments as spaces, so that every place in it stays the same.
+// An expression with its comments as spaces, so that every place in it stays the same. A / after an operator or an
+// opening bracket starts a regular expression, in which // is no comment.
 const withoutComments = (expr) => (/\/[/*]/.test(expr)
-  ? expr.replace(/"[^"\\]*(?:\\[^][^"\\]*)*"?|'[^'\\]*(?:\\[^][^'\\]*)*'?|`[^`\\]*(?:\\[^][^`\\]*)*`?|\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)/g, (m) => (m[0] === '/' ? m.replace(/[^\n]/g, ' ') : m))
+  ? expr.replace(/"[^"\\]*(?:\\[^][^"\\]*)*"?|'[^'\\]*(?:\\[^][^'\\]*)*'?|`[^`\\]*(?:\\[^][^`\\]*)*`?|(?<=(?:^|[(,=:[!&|?{};+])\s*)\/(?![/*])(?:[^\\/[\n]|\\.|\[(?:[^\]\\\n]|\\.){0,200}\]){1,500}\/|\/\/[^\n]*|\/\*[^]*?(?:\*\/|$)/g, (m) => (/^\/[/*]/.test(m) ? m.replace(/[^\n]/g, ' ') : m))
   : expr);
 
 // The part of a class call's arguments whose classes stand on their own when text stands against the call on the
@@ -1058,13 +1059,22 @@ function lintTailwind(source, file, opts, out) {
       if (!part) continue;
     }
     const nested = attribute || open < read;
+    if (nested) { // what the part holds without its comments, and where its first and last + or ` are
+      part.code ??= withoutComments(source.slice(part[0], part[1]));
+      if (part.code[open - part[0]] !== '(') continue;
+      part.first ??= part.code.search(/[+`]/);
+      part.last ??= Math.max(part.code.lastIndexOf('+'), part.code.lastIndexOf('`'));
+    }
     const end = nested ? open + closing(source.slice(open, open + 2000), 0) : closing(source, open);
     if (end <= open) continue;
     const t = classTokens(source.slice(open + 1, end));
     dynamic ||= t.dynamic;
     if (nested) {
       inner = end;
-      const [, , left, right] = part;
+      // In clsx("b") + "--on" and clsx("b").concat("--on") what the call gives is joined inside the part.
+      const inside = part.last > end - part[0] || (part.first >= 0 && part.first < open - part[0]) || /^\s*\??\./.test(source.slice(end + 1, end + 40));
+      const left = part[2] || inside;
+      const right = part[3] || inside;
       const [from, to] = left || right ? clearOf(source.slice(open + 1, end), left, right) : [0, Infinity];
       (attribute ? attribute.list : around).raw.push(...placed(t.tokens.filter(([, at]) => at >= from && at < to), open + 1));
     } else {
