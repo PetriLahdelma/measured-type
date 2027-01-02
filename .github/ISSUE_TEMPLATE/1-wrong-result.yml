@@ -71,7 +71,7 @@ body:
     attributes:
       label: Environment
       description: Measured Type version or commit, operating system, Node version, browser and its version.
-      placeholder: "1.11.0, macOS, Node 22, Playwright 1.64.1"
+      placeholder: "1.12.0, macOS, Node 22, Playwright 1.64.1"
     validations:
       required: true
   - type: checkboxes

@@ -4,7 +4,12 @@ Notable changes to Measured Type. Each release has full notes on the
 [releases page](https://github.com/PetriLahdelma/measured-type/releases), and
 each change has a spec in [`specs/`](specs/).
 
-## Unreleased
+## 1.12.0 (2 January 2027)
+
+A report in plain words for people without an agent, a nitpick mode, finer
+checks of contrast and punctuation, and audits that take half the time. A page
+with no `lang` now gets the verdict Block, and a page that passed in 1.11.0 can
+have new findings.
 
 ### Added
 
