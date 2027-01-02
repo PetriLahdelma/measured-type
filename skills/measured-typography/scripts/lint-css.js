@@ -918,7 +918,7 @@ function closing(source, open) {
 const wordsAt = (text, at) => Array.from(text.matchAll(/\S+/g), (w) => [w[0], at + w.index]);
 function classTokens(expr) {
   const tokens = [];
-  const unread = []; // where the ${...} parts are
+  const unread = []; // where the ${...} parts are, and whether text stands against one, as in card--${...}
   let dynamic = false;
   for (const m of expr.matchAll(/"([^"\\]*)"|'([^'\\]*)'|`([^`\\]*)`|[{,]\s*([a-zA-Z][\w-]*)\s*:/g)) {
     if (m[4]) { tokens.push([m[4], m.index + m[0].indexOf(m[4])]); continue; }
@@ -932,7 +932,7 @@ function classTokens(expr) {
         const end = closing(text, at + 1);
         parts.push([text.slice(from, at), from]);
         from = end < 0 ? text.length : end + 1;
-        unread.push([m.index + 1 + at, m.index + 1 + from]);
+        unread.push([m.index + 1 + at, m.index + 1 + from, /\S/.test((text[at - 1] ?? '') + (text[from] ?? ''))]);
       }
       parts.push([text.slice(from), from]);
       parts.forEach(([part, at], i) => {
@@ -983,7 +983,7 @@ function lintTailwind(source, file, opts, out) {
     const t = classTokens(expr);
     const tag = tagBefore(m.index);
     const list = { tag, raw: placed(t.tokens, open + 1), at: m.index, end };
-    handled.push({ open, end, list, unread: t.unread.map(([a, b]) => [open + 1 + a, open + 1 + b]) });
+    handled.push({ open, end, list, unread: t.unread.map(([a, b, joined]) => [open + 1 + a, open + 1 + b, joined]) });
     dynamic ||= t.dynamic;
     lists.push(list);
   }
@@ -993,7 +993,7 @@ function lintTailwind(source, file, opts, out) {
   }
   // 4. cn(), clsx() and friends anywhere else, such as a constant built before the JSX.
   // A call inside another is read with it, unless it is in a ${...} part; there, one of up to 2,000 characters is read,
-  // as part of the list around it.
+  // as part of the list around it. Where text stands against the part, what the call gives is the end of a longer name.
   let read = 0;
   let inner = 0;
   let unread = [];
@@ -1004,9 +1004,14 @@ function lintTailwind(source, file, opts, out) {
     if (open < read) {
       while (unread.length && unread[0][1] <= open) unread.shift();
       if (!unread.length || unread[0][0] > open) continue;
+      if (unread[0][2]) { inner = unread[0][1]; continue; }
     }
     const attribute = handled.find((h) => open > h.open && open < h.end);
-    if (attribute && !attribute.unread.some(([a, b]) => open > a && open < b)) continue;
+    if (attribute) {
+      const part = attribute.unread.find(([a, b]) => open > a && open < b);
+      if (!part) continue;
+      if (part[2]) { inner = part[1]; continue; }
+    }
     const nested = attribute || open < read;
     const end = nested ? open + closing(source.slice(open, open + 2000), 0) : closing(source, open);
     if (end <= open) continue;
@@ -1017,7 +1022,7 @@ function lintTailwind(source, file, opts, out) {
       (attribute ? attribute.list : around).raw.push(...placed(t.tokens, open + 1));
     } else {
       read = end;
-      unread = t.unread.map(([a, b]) => [open + 1 + a, open + 1 + b]);
+      unread = t.unread.map(([a, b, joined]) => [open + 1 + a, open + 1 + b, joined]);
       around = { tag: '?', raw: placed(t.tokens, open + 1), at: m.index, end };
       lists.push(around);
     }
@@ -1037,6 +1042,7 @@ function checkClasses({ tag, raw: placed, at, end = at }, lineAt, file, opts, ou
   const base = raw.map((c) => utility(c).replace(/^!/, ''));
   const has = (c) => base.includes(c);
   let line = start; // of the class that is looked at
+  const lineOf = (c) => lineAt(placed[base.indexOf(c)][1]);
   const add = (rule, severity, measured, fix, on) => out.push({ rule, severity, file, line, ...(on ? { on } : {}), measured, fix });
   const reading = READING_TAG.test(tag);
   const label = tag === '?' ? 'class list' : `<${tag}> class`;
@@ -1046,7 +1052,10 @@ function checkClasses({ tag, raw: placed, at, end = at }, lineAt, file, opts, ou
     .replace(/^(border|rounded)-([lr])(-|$)/, (x, a, side, rest) => `${a}-${side === 'l' ? 'r' : 'l'}${rest}`);
   const neutral = (b) => (twinOf(b) !== b && base.includes(twinOf(b))) || (/^(left|right)-1\/2$/.test(b) && base.some((t) => /^-translate-x-1\/2$/.test(t)));
 
-  if (has('text-justify') && !has('hyphens-auto')) add('MT-JUSTIFY', 'MEDIUM', `${label} text-justify without hyphens-auto`, 'text-start, or hyphens-auto on a wide measure', all);
+  if (has('text-justify') && !has('hyphens-auto')) {
+    line = lineOf('text-justify');
+    add('MT-JUSTIFY', 'MEDIUM', `${label} text-justify without hyphens-auto`, 'text-start, or hyphens-auto on a wide measure', all);
+  }
   base.forEach((b, i) => {
     line = lineAt(placed[i][1]);
     const size = /^text-\[(.+)\]$/.exec(b);
@@ -1067,8 +1076,8 @@ function checkClasses({ tag, raw: placed, at, end = at }, lineAt, file, opts, ou
     if (reading && /^font-(thin|extralight|light)$/.test(b)) add('MT-WEIGHT-THIN', 'MEDIUM', `${label} ${raw[i]} on reading text`, 'font-normal or heavier for reading text');
     if (reading && /^leading-(none|tight)$/.test(b)) add('MT-LH-TIGHT', 'MEDIUM', `${label} ${raw[i]} on reading text`, 'leading-relaxed (1.625) or leading-normal (1.5) for body text');
   });
-  line = start;
   if (has('uppercase') && !base.some((b) => /^tracking-(wider|widest|\[|\()/.test(b))) {
+    line = lineOf('uppercase');
     add('MT-CAPS-TRACKING', 'LOW', `${label} uppercase without enough tracking (tracking-wide is 0.025em, under 5%)`, 'tracking-wider (0.05em) or tracking-[0.06em]', all);
   }
 }

@@ -54,7 +54,9 @@ points was reproduced before it was fixed.
 - **FR16** The command refuses a report in a folder that is not there before it
   reads the page.
 - **FR17** The linter reads a class call inside a `${...}` part of another
-  or of a class attribute and judges it with the classes around it.
+  or of a class attribute and judges it with the classes around it. In
+  `card--${clsx("text-left")}` the call gives the end of a longer name, so it is
+  not read.
   A finding is on the line of its class, found by its place and not by its text.
   One that also depends on the other classes, such as `mr-4` without `ml-4`, is
   kept by `--diff` when any line of the list changed.

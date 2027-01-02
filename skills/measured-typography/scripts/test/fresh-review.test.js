@@ -78,6 +78,10 @@ test('FR17 a call inside a ${...} part of a class list is read', () => {
   // It is judged with the classes around it.
   for (const text of ['<p className={`a ${clsx("text-justify")} hyphens-auto`} />', '<p className={cn(`a ${clsx("uppercase")} tracking-wider`)} />', 'const a = cn(`a ${clsx("text-justify")}`, "hyphens-auto");']) assert.deepEqual(rules('jsx', text), [], text);
   assert.deepEqual(rules('jsx', '<p className={`a ${clsx("text-justify")} b`} />'), ['MT-JUSTIFY']);
+  // Text against the part makes what the call gives the end, or the start, of a longer name.
+  for (const text of ['<p className={`card--${clsx({ "text-[5vw]": a, "text-justify": !a })}`} />', '<p className={`${clsx("text-[5vw]")}--on b`} />', 'const a = cn(`card--${clsx("text-[5vw]", cn("text-[6vw]"))} b`);', '<p className={cn(`card--${clsx("text-[5vw]")}`)} />']) assert.deepEqual(rules('jsx', text), [], text);
+  assert.deepEqual(rules('jsx', '<p className={`card--${clsx("b")} ${clsx("text-[5vw]")}`} />'), ['MT-ZOOM-VW']);
+  assert.ok(lint([write('jsx', '<p className={`card--${clsx("text-[5vw]")}`} />')]).notVerified.some((x) => /interpolated parts/.test(x)));
 });
 
 test('FR17 --diff sees a change on any line of a class list, and only the classes on that line', () => {
@@ -92,6 +96,7 @@ test('FR17 --diff sees a change on any line of a class list, and only the classe
     ['<p class="text-[5vw]', 'a', 'b">x</p>'], 'c', [],
     ['const a = cn(', '// text-[5vw] old', '"text-[5vw]");'], '// text-[5vw] new', [],
     ['const a = cn(', '"focus:text-[1rem]",', '"text-[5vw]");'], '"focus:text-[5vw]",', ['MT-ZOOM-VW'],
+    ['<p class="a', 'tracking-widest', 'uppercase">x</p>'], 'b', ['MT-CAPS-TRACKING'],
     ['<p class="mr-4', 'ml-4', 'b">x</p>'], 'mt-4', ['MT-PHYSICAL'],
   ];
   process.chdir(dir);
@@ -104,6 +109,7 @@ test('FR17 --diff sees a change on any line of a class list, and only the classe
       const found = lint(['a.jsx'], { diff: 'HEAD' }).findings;
       assert.deepEqual(found.map((x) => x.rule), expected, lines.join(' '));
       if (expected[0] === 'MT-ZOOM-VW') assert.equal(found[0].line, 2, 'on the line of the class');
+      if (expected[0] === 'MT-CAPS-TRACKING') assert.equal(found[0].line, 3, 'on the line of the class');
       if (expected[0] === 'MT-PHYSICAL') assert.equal(found[0].line, 1, 'on the line of the class');
     }
   } finally { process.chdir(cwd); }
