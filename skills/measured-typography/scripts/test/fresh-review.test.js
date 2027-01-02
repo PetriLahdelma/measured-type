@@ -80,6 +80,31 @@ test('FR17 a call inside a ${...} part of a class list is read', () => {
   assert.deepEqual(rules('jsx', '<p className={`a ${clsx("text-justify")} b`} />'), ['MT-JUSTIFY']);
 });
 
+test('FR17 --diff sees a change on any line of a class list, and only the classes on that line', () => {
+  const dir = fs.mkdtempSync(path.join(tmp, 'git-'));
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...a], { cwd: dir });
+  const cwd = process.cwd();
+  git('init', '-q');
+  const cases = [
+    ['<p className={`a ${', 'clsx("text-[1rem]")', '} b`} />'], 'clsx("text-[5vw]")', ['MT-ZOOM-VW'],
+    ['const a = cn(', '"text-[1rem]",', '"text-[6vw]");'], '"text-[5vw]",', ['MT-ZOOM-VW'],
+    ['<p class="text-justify', 'hyphens-auto', 'b">x</p>'], 'hyphens-none', ['MT-JUSTIFY'],
+    ['<p class="text-[5vw]', 'a', 'b">x</p>'], 'c', [],
+  ];
+  process.chdir(dir);
+  try {
+    for (let i = 0; i < cases.length; i += 3) {
+      const [lines, line, expected] = cases.slice(i, i + 3);
+      fs.writeFileSync('a.jsx', `${lines.join('\n')}\n`);
+      git('add', '-A'); git('commit', '-qm', 'x', '--no-verify');
+      fs.writeFileSync('a.jsx', `${[lines[0], line, lines[2]].join('\n')}\n`);
+      const found = lint(['a.jsx'], { diff: 'HEAD' }).findings;
+      assert.deepEqual(found.map((x) => x.rule), expected, lines.join(' '));
+      if (expected[0] === 'MT-ZOOM-VW') assert.equal(found[0].line, 2, 'on the line of the class');
+    }
+  } finally { process.chdir(cwd); }
+});
+
 test('FR5 input whose reading grew with its square or faster is read in time', () => {
   const nest = Array.from({ length: 6 }, (_, i) => `--a${i}:${` var(--a${i + 1})`.repeat(22)};`).join('');
   const cases = [
@@ -91,6 +116,7 @@ test('FR5 input whose reading grew with its square or faster is read in time', (
     ['jsx', `const a = ${'cn('.repeat(20000)}"p"${')'.repeat(20000)}`],
     ['css', `${'.a[b="c d"]:not(:has('.repeat(10000)}{line-height:1}`],
     ['jsx', `<a className={${'cn(`${'.repeat(5000)}"p"${'}`)'.repeat(5000)}}>`],
+    ['jsx', `const a = cn("${'text-[5vw]\n'.repeat(3000)}")`],
     ['html', `<p>1" ${'".'.repeat(50000)}</p>`],
     ['html', `<html lang="en"><link${' rel=a'.repeat(20000)}>`],
   ];
@@ -157,7 +183,7 @@ test('FR12 a mark inside reading text, a box named after text and a telephone nu
   assert.deepEqual(rules('css', '.content .icon p { line-height: 1 }'), ['MT-LH-TIGHT']);
   assert.deepEqual(rules('css', '.content p:not(.icon) { line-height: 1 }'), ['MT-LH-TIGHT']);
   for (const sel of ['.content p:has(.icon)', '.content p:has(> a:not(:is(.btn, .icon)))', '.content p[data-icon]', '.content p[aria-label="[icon] x"]']) assert.deepEqual(rules('css', `${sel} { font-size: 12px; line-height: 1 }`).sort(), ['MT-FONT-PX', 'MT-LH-TIGHT'], sel);
-  for (const sel of ['.content sup[aria-label="Note 1"]', ".content sup[aria-label='a, b > c']", '.content sup:not(.a, .b)', '.content :is(sup, sub)', '.content .icon:nth-child(2n + 1)', '.content .icon[aria-label="a b"]', '.content [data-slot="icon"]', '.content span[class*="icon"]']) assert.deepEqual(rules('css', `${sel} { line-height: 0 }`), [], sel);
+  for (const sel of ['.content sup[aria-label="Note 1"]', ".content sup[aria-label='a, b > c']", '.content sup:not(.a, .b)', '.content :is(sup, sub)', '.content .icon:nth-child(2n + 1)', '.content .icon[aria-label="a b"]', '.content [class~="icon"]', '.content [ class = "icon" ]', '.content [id|="icon"]', '.content [data-slot="icon"]', '.content span[class*="icon"]']) assert.deepEqual(rules('css', `${sel} { line-height: 0 }`), [], sel);
   assert.deepEqual(rules('css', '.content p[aria-label="a b"] { line-height: 1 }'), ['MT-LH-TIGHT']);
   assert.deepEqual(rules('css', ':root { --title-top: 20vw; --text-measure: 60vw }'), []);
   const ranges = (t) => textFindings(t).filter((f) => f.rule === 'MT-RANGE').length;

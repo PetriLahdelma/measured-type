@@ -123,6 +123,8 @@ each change has a spec in [`specs/`](specs/).
   beside a size token, text on a page that scrolls smoothly, running text in a
   disabled fieldset and an element that fails only on a phone or in the dark
   beside one of the same name.
+- `lint-css.js --diff` reports a class on any changed line of a list that runs
+  over several lines, where it looked at the first line only (spec 0051).
 - These no longer block a correct page (spec 0051): tags in HTML comments, a
   `lang` that a template fills in, text on a stroke, a table column, a layer
   behind it or an inset shadow, a fixed box inside a transformed one, an icon

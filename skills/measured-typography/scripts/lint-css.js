@@ -215,7 +215,8 @@ function plain(sel) {
 const subjectOf = (part) => part.trim().split(/[\s>+~]+/).pop();
 // What is styled is the last name of each part: .content .icon is a mark, whatever it sits in (spec 0051 FR12).
 // A class, a role or a slot names a mark; another attribute, such as data-icon or aria-label, only mentions one.
-const isControl = (name) => nameWords(name.replace(/\[(?!(?:class|id|role|data-slot|data-part|data-component)[~|^$*]?=)[^\][]*\]/gi, ' ')).some((w) => CONTROL_WORD.test(w));
+// In what plain() returns, [class ~= "icon"] is [class__=_"icon"].
+const isControl = (name) => nameWords(name.replace(/\[(?!_*(?:class|id|role|data-slot|data-part|data-component)_*[|^$*]?=)[^\][]*\]/gi, ' ')).some((w) => CONTROL_WORD.test(w));
 const isReading = (sel) => plain(sel).split(',').some((part) => !isControl(subjectOf(part))
   && (READING_ELEMENT.test(part) || part.split(/[\s>+~]+/).some((name) => nameWords(name).some((w) => READING_WORD.test(w)) && !isControl(name))));
 // Every part ends in a note marker, whose line height is 0 so that it does not push lines apart.
@@ -920,7 +921,7 @@ function lintTailwind(source, file, opts, out) {
   // 1. Literal attributes: class="...", className="...", className={"..."}, className={`...`} without ${}.
   const ATTR = /<([a-zA-Z][\w.-]*)(?![\w.-])[^<]*?(?<![:\w-])class(?:Name)?\s*=\s*(?:"([^"]*)"|'([^']*)'|\{\s*(?:"([^"]*)"|'([^']*)'|`([^`$]*)`)\s*\})/g;
   for (const m of source.matchAll(ATTR)) {
-    lists.push({ tag: m[1].toLowerCase(), raw: (m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? '').split(/\s+/).filter(Boolean), at: m.index + m[0].search(/class(Name)?\s*=/) });
+    lists.push({ tag: m[1].toLowerCase(), raw: (m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? '').split(/\s+/).filter(Boolean), at: m.index + m[0].search(/class(Name)?\s*=/), end: m.index + m[0].length });
   }
   // 2. Expression attributes: className={...}, class={...}, class:list={...}, Vue :class="..." and v-bind:class="...".
   for (const m of source.matchAll(/(?<![\w-])(className|class|class:list|:class|v-bind:class)\s*=\s*([{"])/g)) {
@@ -939,7 +940,7 @@ function lintTailwind(source, file, opts, out) {
     }
     const t = classTokens(expr);
     const tag = tagBefore(m.index);
-    const list = { tag, raw: t.tokens, at: m.index };
+    const list = { tag, raw: t.tokens, at: m.index, end };
     handled.push({ open, end, list, unread: t.unread.map(([a, b]) => [open + 1 + a, open + 1 + b]) });
     dynamic ||= t.dynamic;
     lists.push(list);
@@ -975,20 +976,26 @@ function lintTailwind(source, file, opts, out) {
     } else {
       read = end;
       unread = t.unread.map(([a, b]) => [open + 1 + a, open + 1 + b]);
-      around = { tag: '?', raw: t.tokens, at: m.index };
+      around = { tag: '?', raw: t.tokens, at: m.index, end };
       lists.push(around);
     }
   }
   if (dynamic) opts.skipped?.push(`${path.basename(file)}: interpolated parts of class expressions (\${...} in template literals) are not read`);
-  for (const l of lists) checkClasses(l.tag, l.raw, lineAt(l.at), file, opts, out);
+  for (const l of lists) checkClasses(l.tag, l.raw, lineAt(l.at), file, opts, out, l.end ? source.slice(l.at, l.end).split('\n') : ['']);
 }
 
-function checkClasses(tag, raw, line, file, opts, out) {
+// `text` holds the lines of the list. A finding about one class is on the lines that have it, and a finding about
+// a class and another that is missing is on all of them, so that --diff sees a change to either (spec 0051 FR17).
+function checkClasses(tag, raw, start, file, opts, out, text) {
   // Spec 0030 X5: variants end at the last colon outside square brackets (text-[length:5vw] keeps its colon).
   const utility = (c) => { let depth = 0; let cut = -1; for (let i = 0; i < c.length; i++) { if (c[i] === '[') depth++; else if (c[i] === ']') depth--; else if (c[i] === ':' && depth === 0) cut = i; } return c.slice(cut + 1); };
   const base = raw.map((c) => utility(c).replace(/^!/, ''));
   const has = (c) => base.includes(c);
-  const add = (rule, severity, measured, fix) => out.push({ rule, severity, file, line, measured, fix });
+  let token; // the class that is looked at
+  const add = (rule, severity, measured, fix) => {
+    const on = text.length > 1 && token ? text.flatMap((t, i) => (t.includes(token) ? [start + i] : [])) : [];
+    out.push({ rule, severity, file, line: on[0] ?? start, ...(text.length > 1 ? { on: on.length ? on : text.map((t, i) => start + i) } : {}), measured, fix });
+  };
   const reading = READING_TAG.test(tag);
   const label = tag === '?' ? 'class list' : `<${tag}> class`;
   // Physical utilities on both sides with the same value, or left-1/2 pulled back by -translate-x-1/2, read the same in either direction.
@@ -999,8 +1006,9 @@ function checkClasses(tag, raw, line, file, opts, out) {
 
   if (has('text-justify') && !has('hyphens-auto')) add('MT-JUSTIFY', 'MEDIUM', `${label} text-justify without hyphens-auto`, 'text-start, or hyphens-auto on a wide measure');
   base.forEach((b, i) => {
+    token = raw[i];
     const size = /^text-\[(.+)\]$/.exec(b);
-    const hit = size && fluid(size[1].replace(/_/g, ' ').replace(/^length:/, ''), `${label} ${raw[i]}`, (why) => opts.skipped?.push(`${path.basename(file)}:${line} (${raw[i]}): ${why}`));
+    const hit = size && fluid(size[1].replace(/_/g, ' ').replace(/^length:/, ''), `${label} ${raw[i]}`, (why) => opts.skipped?.push(`${path.basename(file)}:${start} (${raw[i]}): ${why}`));
     if (hit) add(...hit);
     const logical = logicalClass(b);
     if (logical && !neutral(b)) add('MT-PHYSICAL', opts.rtl ? 'HIGH' : 'LOW', `${label} ${raw[i]}`, `${raw[i].replace(b, logical)} (the logical utility)`);
@@ -1017,6 +1025,7 @@ function checkClasses(tag, raw, line, file, opts, out) {
     if (reading && /^font-(thin|extralight|light)$/.test(b)) add('MT-WEIGHT-THIN', 'MEDIUM', `${label} ${raw[i]} on reading text`, 'font-normal or heavier for reading text');
     if (reading && /^leading-(none|tight)$/.test(b)) add('MT-LH-TIGHT', 'MEDIUM', `${label} ${raw[i]} on reading text`, 'leading-relaxed (1.625) or leading-normal (1.5) for body text');
   });
+  token = null;
   if (has('uppercase') && !base.some((b) => /^tracking-(wider|widest|\[|\()/.test(b))) {
     add('MT-CAPS-TRACKING', 'LOW', `${label} uppercase without enough tracking (tracking-wide is 0.025em, under 5%)`, 'tracking-wider (0.05em) or tracking-[0.06em]');
   }
@@ -1215,6 +1224,7 @@ function lint(targets, options = {}) {
     if (opts.diff) {
       const changed = changedLines(file, opts.diff);
       const touched = (f) => {
+        if (f.on) return f.on.some((l) => changed.has(l));
         for (let l = f.line; l <= (f.endLine || f.line); l++) if (changed.has(l)) return true;
         return false;
       };
@@ -1224,7 +1234,7 @@ function lint(targets, options = {}) {
   findings = findings.sort((a, b) => ORDER[a.severity] - ORDER[b.severity] || a.rule.localeCompare(b.rule) || a.file.localeCompare(b.file) || a.line - b.line);
   // Spec 0030 X7: a file outside the working directory is named by its absolute path, not a chain of ../.
   const shown = (file) => { const rel = path.relative(process.cwd(), file); return !rel || rel.startsWith('..') ? path.resolve(file) : rel; };
-  for (const f of findings) f.location = `${shown(f.file)}:${f.line}`;
+  for (const f of findings) { f.location = `${shown(f.file)}:${f.line}`; delete f.on; }
   if (opts.unresolved) opts.skipped.push(`${opts.unresolved} declaration${opts.unresolved === 1 ? '' : 's'} of font-size, line-height or letter-spacing whose custom property has several values or none in the linted files`);
   // Spec 0034 CJ1: a run that read nothing has checked nothing, and says so.
   const read = files.filter((file) => !/\.sass$/i.test(file)).length;
