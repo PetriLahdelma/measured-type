@@ -74,6 +74,9 @@ test('FR17 a call inside a ${...} part of a class list is read', () => {
   assert.deepEqual(rules('jsx', '<div className={cn(`static ${clsx("text-[5vw]")} p-4`)} />'), ['MT-ZOOM-VW']);
   assert.deepEqual(rules('jsx', '<div className={`static ${clsx("text-[5vw]")} p-4`} />'), ['MT-ZOOM-VW']);
   assert.deepEqual(rules('jsx', '<div className={cn(clsx("text-[5vw]"), "p-4")} />'), ['MT-ZOOM-VW'], 'read once');
+  // It is judged with the classes around it.
+  for (const text of ['<p className={`a ${clsx("text-justify")} hyphens-auto`} />', '<p className={cn(`a ${clsx("uppercase")} tracking-wider`)} />', 'const a = cn(`a ${clsx("text-justify")}`, "hyphens-auto");']) assert.deepEqual(rules('jsx', text), [], text);
+  assert.deepEqual(rules('jsx', '<p className={`a ${clsx("text-justify")} b`} />'), ['MT-JUSTIFY']);
 });
 
 test('FR5 input whose reading grew with its square or faster is read in time', () => {
@@ -152,8 +155,8 @@ test('FR12 a mark inside reading text, a box named after text and a telephone nu
   assert.deepEqual(rules('css', '.content .icon { line-height: 1 } .docs .btn { font-size: 12px; line-height: 1 }'), []);
   assert.deepEqual(rules('css', '.content .icon p { line-height: 1 }'), ['MT-LH-TIGHT']);
   assert.deepEqual(rules('css', '.content p:not(.icon) { line-height: 1 }'), ['MT-LH-TIGHT']);
-  for (const sel of ['.content p:has(.icon)', '.content p:has(> a:not(:is(.btn, .icon)))']) assert.deepEqual(rules('css', `${sel} { font-size: 12px; line-height: 1 }`).sort(), ['MT-FONT-PX', 'MT-LH-TIGHT'], sel);
-  for (const sel of ['.content sup[aria-label="Note 1"]', ".content sup[aria-label='a, b > c']", '.content sup:not(.a, .b)', '.content :is(sup, sub)', '.content .icon:nth-child(2n + 1)', '.content .icon[aria-label="a b"]']) assert.deepEqual(rules('css', `${sel} { line-height: 0 }`), [], sel);
+  for (const sel of ['.content p:has(.icon)', '.content p:has(> a:not(:is(.btn, .icon)))', '.content p[data-icon]', '.content p[aria-label="[icon] x"]']) assert.deepEqual(rules('css', `${sel} { font-size: 12px; line-height: 1 }`).sort(), ['MT-FONT-PX', 'MT-LH-TIGHT'], sel);
+  for (const sel of ['.content sup[aria-label="Note 1"]', ".content sup[aria-label='a, b > c']", '.content sup:not(.a, .b)', '.content :is(sup, sub)', '.content .icon:nth-child(2n + 1)', '.content .icon[aria-label="a b"]', '.content [data-slot="icon"]', '.content span[class*="icon"]']) assert.deepEqual(rules('css', `${sel} { line-height: 0 }`), [], sel);
   assert.deepEqual(rules('css', '.content p[aria-label="a b"] { line-height: 1 }'), ['MT-LH-TIGHT']);
   assert.deepEqual(rules('css', ':root { --title-top: 20vw; --text-measure: 60vw }'), []);
   const ranges = (t) => textFindings(t).filter((f) => f.rule === 'MT-RANGE').length;

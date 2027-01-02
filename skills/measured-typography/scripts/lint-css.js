@@ -208,17 +208,16 @@ function plain(sel) {
     else if (c === ']') attribute = false;
     else if (c === '(' && !attribute && (depth || /:(?:not|has|nth-[a-z-]+)$/i.test(out.slice(-20)))) depth++;
     else if (c === ')' && !attribute && depth) { depth--; continue; }
-    if (!depth) out += (quote || attribute) && /[\s,>+~]/.test(c) ? '_' : c;
+    if (!depth) out += (quote ? /[\s,>+~[\]]/ : attribute ? /[\s,>+~]/ : /$^/).test(c) ? '_' : c;
   }
   return out;
 }
 const subjectOf = (part) => part.trim().split(/[\s>+~]+/).pop();
 // What is styled is the last name of each part: .content .icon is a mark, whatever it sits in (spec 0051 FR12).
-const isReading = (sel) => plain(sel).split(',').some((part) => !nameWords(subjectOf(part)).some((w) => CONTROL_WORD.test(w))
-  && (READING_ELEMENT.test(part) || part.split(/[\s>+~]+/).some((name) => {
-    const words = nameWords(name);
-    return words.some((w) => READING_WORD.test(w)) && !words.some((w) => CONTROL_WORD.test(w));
-  })));
+// A class, a role or a slot names a mark; another attribute, such as data-icon or aria-label, only mentions one.
+const isControl = (name) => nameWords(name.replace(/\[(?!(?:class|id|role|data-slot|data-part|data-component)[~|^$*]?=)[^\][]*\]/gi, ' ')).some((w) => CONTROL_WORD.test(w));
+const isReading = (sel) => plain(sel).split(',').some((part) => !isControl(subjectOf(part))
+  && (READING_ELEMENT.test(part) || part.split(/[\s>+~]+/).some((name) => nameWords(name).some((w) => READING_WORD.test(w)) && !isControl(name))));
 // Every part ends in a note marker, whose line height is 0 so that it does not push lines apart.
 const isRaised = (sel) => plain(sel).split(',').every((part) => /^(?::(?:is|where)\()?(?:sup|sub)(?:[.:#[)]|$)/i.test(subjectOf(part)));
 // A selector whose subject (the last compound of any of its parts) is a paragraph-level reading element.
@@ -932,19 +931,22 @@ function lintTailwind(source, file, opts, out) {
     }
     const t = classTokens(expr);
     const tag = tagBefore(m.index);
-    handled.push({ open, end, tag, unread: t.unread.map(([a, b]) => [open + 1 + a, open + 1 + b]) });
+    const list = { tag, raw: t.tokens, at: m.index };
+    handled.push({ open, end, list, unread: t.unread.map(([a, b]) => [open + 1 + a, open + 1 + b]) });
     dynamic ||= t.dynamic;
-    lists.push({ tag, raw: t.tokens, at: m.index });
+    lists.push(list);
   }
   // 3. Svelte class:name={...} directives.
   for (const m of source.matchAll(/(?<![\w-])class:(?!list\b)([\w[\]().:/%#-]+?)(?==|\s|\/?>)/g)) {
     lists.push({ tag: tagBefore(m.index), raw: [m[1]], at: m.index });
   }
   // 4. cn(), clsx() and friends anywhere else, such as a constant built before the JSX.
-  // A call inside another is read with it, unless it is in a ${...} part; there, one of up to 2,000 characters is read.
+  // A call inside another is read with it, unless it is in a ${...} part; there, one of up to 2,000 characters is read,
+  // as part of the list around it.
   let read = 0;
   let inner = 0;
   let unread = [];
+  let around; // the list of the call that `read` ends
   for (const m of source.matchAll(CLASS_CALL)) {
     const open = m.index + m[0].length - 1;
     if (open < inner) continue;
@@ -958,13 +960,16 @@ function lintTailwind(source, file, opts, out) {
     const end = nested ? open + closing(source.slice(open, open + 2000), 0) : closing(source, open);
     if (end <= open) continue;
     const t = classTokens(source.slice(open + 1, end));
-    if (nested) inner = end;
-    else {
+    dynamic ||= t.dynamic;
+    if (nested) {
+      inner = end;
+      (attribute ? attribute.list : around).raw.push(...t.tokens);
+    } else {
       read = end;
       unread = t.unread.map(([a, b]) => [open + 1 + a, open + 1 + b]);
+      around = { tag: '?', raw: t.tokens, at: m.index };
+      lists.push(around);
     }
-    dynamic ||= t.dynamic;
-    lists.push({ tag: attribute ? attribute.tag : '?', raw: t.tokens, at: m.index });
   }
   if (dynamic) opts.skipped?.push(`${path.basename(file)}: interpolated parts of class expressions (\${...} in template literals) are not read`);
   for (const l of lists) checkClasses(l.tag, l.raw, lineAt(l.at), file, opts, out);

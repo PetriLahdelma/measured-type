@@ -39,7 +39,8 @@ points was reproduced before it was fixed.
 - **FR12** A mark inside reading text (`.content .icon`), a token for a place or a
   measure (`--title-top`) and a telephone number (`Call 555-1234`) are no
   findings. What `:has()` and `:not()` hold does not say what is styled, and the
-  words of a quoted attribute stay together.
+  words of a quoted attribute stay together. An attribute names a mark only when it
+  is a class, an id, a role or a slot.
 - **FR13** A table column, a `::before` or `::after` behind the words and an inset
   shadow that fills its box are grounds. A layer with a `z-index` below 0 is not
   one when an element in the same stacking context paints over it. Where that ground is translucent, the mixture is judged by its
@@ -52,7 +53,7 @@ points was reproduced before it was fixed.
 - **FR16** The command refuses a report in a folder that is not there before it
   reads the page.
 - **FR17** The linter reads a class call inside a `${...}` part of another
-  or of a class attribute.
+  or of a class attribute and judges it with the classes around it.
 
 VP2 of spec 0045 also covers the fixes and measurements in the report: no
 script is named, and an address has no query, sign-in details or folders.
